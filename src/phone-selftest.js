@@ -224,6 +224,8 @@ const echoed = await new Promise((resolve, reject) => {
   setTimeout(() => reject(new Error('tunnel timed out')), 3000)
 })
 ok(echoed === 'שלום-adb', 'a TCP connection is forwarded through SOCKS5 to the target port')
+const rec = phone.tunnelRecord({ port: fwd.port, close: async () => {} }, '100.110.143.89', 46151)
+ok(rec.port === fwd.port && rec.targetPort === 46151 && rec.targetHost === '100.110.143.89', 'the tunnel record keeps the local forward port for adb, not the phone port')
 await fwd.close()
 await new Promise((resolve) => socks.close(resolve))
 await new Promise((resolve) => echo.close(resolve))

@@ -18,6 +18,8 @@ import {
   livekitUpstream,
   mintJoinToken,
   parseLiveCall,
+  withHandoff,
+  liveHandoffLine,
   secretOk,
   signalingUrl,
   spokenLine,
@@ -194,6 +196,42 @@ for (const note of Object.values(COST_NOTE)) ok(note.length > 20, 'cost note is 
     ok(!String(r.unset).includes('1234') && !String(r.off).includes('חלב'), 'by default no words of the call reach the log')
     for (const key of ['on', 'true', 'YES', '1']) ok(r[key] === `heard: ${r.said_120}`, `LIVE_VOICE_LOG_TRANSCRIPTS=${key}: first 120 chars, as before`)
     ok(r.none === 'heard: 0 chars', 'an empty transcript does not crash the log line')
+  }
+}
+
+// A call does not hold for a slow turn: past handoffAfter the caller hears one line and the answer goes to WhatsApp.
+{
+  const fast = await withHandoff(Promise.resolve('תשובה'), 5)
+  ok(fast === 'תשובה', 'a fast turn answers in the call')
+  const sent = []
+  let late = 0
+  let finish
+  const slow = new Promise((r) => (finish = r))
+  const t0 = Date.now()
+  const said = await withHandoff(slow, 0.05, { onLate: () => late++, deliver: (t) => sent.push(t) })
+  ok(Date.now() - t0 < 1000 && late === 1, 'a slow turn hands off on time')
+  ok(/וואטסאפ/.test(said), 'the caller hears that the answer comes on WhatsApp')
+  finish('יש לך מחר מבחן בכימיה')
+  await new Promise((r) => setTimeout(r, 10))
+  ok(sent.length === 1 && sent[0].includes('מבחן בכימיה'), 'the late answer is delivered to WhatsApp')
+  const failedSent = []
+  await withHandoff(Promise.reject(Object.assign(new Error('x'), { name: 'Aborted' })).catch((e) => { throw e }), 0.01, { deliver: (t) => failedSent.push(t) }).catch(() => {})
+  ok(failedSent.length === 0, 'a stopped turn sends nothing')
+  ok(await withHandoff(Promise.resolve('x'), 0) === 'x', 'handoffAfter 0 waits as before')
+  ok(/וואטסאפ/.test(liveHandoffLine()), 'handoff line names WhatsApp')
+}
+
+// The voice worker's fillers: a beat, then one different line, nothing past the handoff.
+{
+  const { spawnSync } = await import('node:child_process')
+  const py = spawnSync('python3', ['voice/filler_plan_selftest.py'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' })
+  if (py.error || py.status === null) console.log('SKIP python3 not available for voice/filler_plan_selftest.py')
+  else {
+    const r = py.status === 0 ? JSON.parse(py.stdout) : {}
+    ok(r.default_len === 2 && r.different, `two fillers, different lines (${py.stderr.trim().slice(0, 200)})`)
+    ok(r.first_wait <= 1.5 && r.first_wait + r.second_wait < r.handoff, 'fillers come before the handoff')
+    ok(r.off === 0, 'LIVE_VOICE_FILLER_AFTER=0 turns fillers off')
+    ok(r.late_again === 1, 'no second filler after the handoff point')
   }
 }
 

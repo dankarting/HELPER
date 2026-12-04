@@ -105,8 +105,13 @@ uses) to carry out an errand he gave you. Each turn you get a screenshot of the 
 const systemFor = (body, survey) => `${body.intro}
 
 Reply with JSON only, no other text:
-{"thought": "<one short sentence: what you see and why this action>", "found": "<optional: a candidate or fact worth keeping, with its numbers as shown>", "action": {"type": "<type>", ...}}
-
+{"thought": "<one short sentence: what you see and why this action>", "found": "<optional: a candidate or fact worth keeping, with its numbers as shown>",${body.literalGoal ? ' "goal_met": <true when the screen ALREADY shows what the goal literally asks, read word by word; false otherwise>,' : ''} "action": {"type": "<type>", ...}}
+${body.literalGoal ? `
+The goal is his words, nothing more. "Open X" is reached when X is open on screen; "play X" when X is playing. Do not add
+steps he did not ask for (a details page, a source, a setting, a better version). Every step, first ask: is the goal
+already met? If yes, set "goal_met": true and answer "done". Leaving a screen that already met the goal is the worst
+mistake you can make here.
+` : ''}
 Older screenshots are not kept, so "found" is your notebook: what you put there is shown back to you every step.
 
 ${body.actions || `${POINTER_ACTIONS}${body.extra ? `\n${body.extra}` : ''}`}
@@ -164,6 +169,8 @@ const isCommitAction = (a, body) => {
   if (!a) return false
   if (['click', 'double_click', 'tap', 'long_press'].includes(a.type)) return pointed(a)
   if (a.type === 'key') return true
+  // The TV picks by element number: a Rent button is a select, and without this its gate looped to the step limit.
+  if (body?.name === 'tv' && a.type === 'select') return Number.isInteger(a.index)
   // A phone setting change is itself the commit, once he has approved the gate.
   if (body?.name === 'phone' && (a.type === 'device' || (a.type === 'intent' && String(a.kind) === 'settings'))) return true
   return false
@@ -244,6 +251,12 @@ export async function runGoal({ goal, constraints = '', body = BODIES.browser, c
       continue
     }
     const a = out.action
+    // A literal-goal body (the TV) stops the moment the model says the screen already shows the goal, whatever
+    // action it chose next: that next action is exactly the "one more step" that took a playing film away.
+    if (body.literalGoal && out.goal_met === true && !['gate', 'need_user', 'fail'].includes(a.type)) {
+      log.push(`${step}. done (goal already on screen)`)
+      return end('DONE', String(a.type === 'done' ? a.summary || out.thought || 'בוצע' : out.thought || 'בוצע').slice(0, 300))
+    }
     if (out.step) body.status?.(String(out.step).slice(0, 60))
     if (body.progress) {
       const line = out.step || (step === 1 ? 'מתחיל בטלפון' : '')

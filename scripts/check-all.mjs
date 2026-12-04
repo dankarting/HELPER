@@ -46,6 +46,8 @@ const TESTS = [
   'src/jobs-selftest.js',
   'src/study-selftest.js',
   'src/approval-selftest.js',
+  'src/approvals-selftest.js',
+  'src/doctor-selftest.js',
   'src/agent-selftest.js',
   'src/continuity-selftest.js',
   'scripts/converse-eval-selftest.mjs',

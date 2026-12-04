@@ -25,6 +25,7 @@ import { tvPrompt } from './tv-tools.js'
 import { memoryBlock, tokens } from './memory.js'
 import { learningBlock } from './learning-tools.js'
 import { record as recordAudit } from './audit.js'
+import { approvalScope, auditApproval } from './approvals.js'
 import { learnFrom } from './memory-learn.js'
 import { tryOrchestrateAgentTeam } from './agent-team/orchestrator.js'
 import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planText, savedPlan, keepPlan, clearPlan } from './planner.js'
@@ -509,6 +510,7 @@ export async function runCall(call, tools, ctx) {
   let approval = 'none'
   let failed = ''
   let loggedArgs = {}
+  let scope = null
   try {
     // An actor with its own scopes (the remote panel): every call, whatever asked for it, passes this gate before
     // anything else, including a tool the model named that was never offered to it. Default deny.
@@ -527,12 +529,15 @@ export async function runCall(call, tools, ctx) {
     // run until the user has said yes in the chat, whatever a web page or mail told the model to do.
     tool.onAsk?.(args)
     const asked = needsApproval(tool)
-    const yes = !asked || (await ctx.confirm?.(approvalText(tool.name, args, tool)))
+    // Every confirm inside this call (the gate here and any the tool asks itself) knows which tool and turn it
+    // belongs to, so "one yes per turn" and "תמיד" (src/approvals.js) apply to the right tool only.
+    scope = { key: tool.name, turn: ctx }
+    const yes = !asked || (await approvalScope.run(scope, () => ctx.confirm?.(approvalText(tool.name, args, tool))))
     if (asked) approval = yes ? 'approved' : 'declined'
     if (!yes) {
       result = 'המשתמש לא אישר את הפעולה, ולכן היא לא בוצעה. אל תנסה שוב ואל תעקוף.'
     } else {
-      result = await tool.run(args, ctx)
+      result = await approvalScope.run(scope, () => tool.run(args, ctx))
     }
   } catch (e) {
     result = `שגיאה: ${e.message}`
@@ -540,6 +545,7 @@ export async function runCall(call, tools, ctx) {
   }
   const text = typeof result === 'string' ? result : String(result?.text || '')
   console.log(`[tool] ${call.function.name} -> ${text.slice(0, 120).replace(/\n/g, ' ')}`)
+  approval = approval === 'denied' ? approval : auditApproval(scope, approval)
   recordAudit({ tool: call.function.name, args: loggedArgs, source: ctx?.source, approval, ok: !failed && approval !== 'declined', result: text, error: failed, ms: Date.now() - started })
   if (result && typeof result === 'object' && result.vision) {
     return {

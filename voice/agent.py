@@ -14,6 +14,13 @@ from livekit.agents import Agent, AgentServer, AgentSession, JobProcess, functio
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 from livekit.plugins import groq, silero
 
+# Imported here, on the main process at start, not inside the call: importing it when a call starts blocked the
+# event loop for the first seconds of the call (4 Dec 2026 voice-agent log), which is dead air for the caller.
+try:
+    from livekit.plugins import elevenlabs
+except ImportError:  # pragma: no cover - the image installs it
+    elevenlabs = None
+
 from edge_pcm import choose_voice, iter_pcm, pcm_frames, tts_provider
 from fish_pcm import fish_configured, iter_fish_pcm, live_tts_provider
 
@@ -38,7 +45,16 @@ REALTIME_VOICE = os.environ.get("LIVE_VOICE_REALTIME_VOICE", "").strip()
 
 # When HELPER takes longer than this, a short "רגע" goes out so the line is not silent. 0 = never.
 FILLER_AFTER = _seconds("LIVE_VOICE_FILLER_AFTER", 1.2)
-FILLERS = ("רגע.", "שנייה.", "רגע, בודקת.")
+FILLERS = ("רגע.", "שנייה.", "רגע, בודקת.", "אוקיי, רגע.", "שנייה, מסתכלת.")
+# A second, different line if it still runs after this long, so a slow turn does not sound like a dropped call.
+FILLER_AGAIN = _seconds("LIVE_VOICE_FILLER_AGAIN", 7)
+STILL_WORKING = ("עוד רגע, אני על זה.", "כמעט, עוד שנייה.", "עדיין בודקת, רגע.")
+# After this many seconds the server stops holding the call: the caller hears one line and the answer comes on
+# WhatsApp (index.js liveTurn handoffAfter). 0 = wait for the answer however long it takes (old behavior).
+HANDOFF_AFTER = _seconds("LIVE_VOICE_HANDOFF_AFTER", 20)
+# Realtime mode on a plan without the model (LiveKit free tier) connects and then never speaks. If the agent has not
+# started speaking this long after the greeting was asked for, the call switches to the pipeline in the same room.
+REALTIME_SILENT_AFTER = _seconds("LIVE_VOICE_REALTIME_SILENT_AFTER", 6)
 # Sentences are spoken as soon as each is ready, not after the whole reply.
 SENTENCE_END = re.compile(r"(?<=[.!?…:;])\s+|\n+")
 
@@ -70,9 +86,7 @@ def stt_options():
         or "scribe_v3_live"
     )
     # A leftover Groq Whisper id in LIVE_VOICE_STT_MODEL must not select Scribe.
-    if el_key and not str(el_model).startswith("whisper"):
-        from livekit.plugins import elevenlabs
-
+    if el_key and elevenlabs is not None and not str(el_model).startswith("whisper"):
         print(f"STT: elevenlabs {el_model}")
         return elevenlabs.STT(
             api_key=el_key,
@@ -131,7 +145,10 @@ async def _post(path: str, payload: dict, timeout: int):
 
 async def ask_helper(text: str) -> str:
     try:
-        status, _kind, body = await _post("/internal/live/turn", {"text": text[:4000]}, 300)
+        payload = {"text": text[:4000]}
+        if HANDOFF_AFTER > 0:
+            payload["handoffAfter"] = HANDOFF_AFTER
+        status, _kind, body = await _post("/internal/live/turn", payload, 300)
     except Exception:
         return "אין לי קשר לשרת כרגע."
     if status != 200 or not isinstance(body, dict):
@@ -156,6 +173,17 @@ def split_ready(buf: str):
     if len(parts) == 1:
         return [], buf
     return [p.strip() for p in parts[:-1] if p.strip()], parts[-1]
+
+
+def filler_plan():
+    """What to say while HELPER works: (line, seconds to wait before it). A first short beat, then one different
+    "still on it" line. Never the same line twice, and nothing more: the server hands long work to WhatsApp."""
+    plan = []
+    if FILLER_AFTER > 0:
+        plan.append((random.choice(FILLERS), FILLER_AFTER))
+        if FILLER_AGAIN > FILLER_AFTER and (HANDOFF_AFTER <= 0 or FILLER_AGAIN < HANDOFF_AFTER):
+            plan.append((random.choice(STILL_WORKING), FILLER_AGAIN - FILLER_AFTER))
+    return plan
 
 
 def _bg(coro):
@@ -311,10 +339,11 @@ class HelperVoice(Agent):
         print(f"heard {len(text)} chars")
         task = asyncio.ensure_future(ask_helper(text))
         try:
-            if FILLER_AFTER > 0:
-                done, _ = await asyncio.wait({task}, timeout=FILLER_AFTER)
-                if not done:
-                    yield random.choice(FILLERS) + "\n"
+            for line, wait in filler_plan():
+                done, _ = await asyncio.wait({task}, timeout=wait)
+                if done:
+                    break
+                yield line + "\n"
             yield await task
         finally:
             # Barge-in or hang-up: the request closes, and HELPER drops the turn.
@@ -432,9 +461,29 @@ async def helper_voice(ctx: agents.JobContext):
     if MODE == "realtime":
         # Authenticates with the LiveKit project key pair already used here: no separate model key.
         kwargs = {"voice": REALTIME_VOICE} if REALTIME_VOICE else {}
-        session = AgentSession(llm=inference.RealtimeModel(REALTIME_MODEL, **kwargs), allow_interruptions=True)
-        await session.start(HelperRealtime(greeting), room=ctx.room, record=False)
-        return
+        try:
+            session = AgentSession(llm=inference.RealtimeModel(REALTIME_MODEL, **kwargs), allow_interruptions=True)
+            spoke = asyncio.Event()
+
+            @session.on("agent_state_changed")
+            def _state(ev):
+                if str(getattr(ev, "new_state", "")) == "speaking":
+                    spoke.set()
+
+            await session.start(HelperRealtime(greeting), room=ctx.room, record=False)
+            if REALTIME_SILENT_AFTER <= 0:
+                return
+            try:
+                await asyncio.wait_for(spoke.wait(), timeout=REALTIME_SILENT_AFTER)
+                return
+            except asyncio.TimeoutError:
+                print(f"realtime model silent for {REALTIME_SILENT_AFTER}s (plan without it?); switching this call to pipeline")
+                try:
+                    await session.aclose()
+                except Exception as e:
+                    print(f"realtime close: {e}")
+        except Exception as e:
+            print(f"realtime failed to start: {e}; using pipeline")
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
         stt=stt_options(),

@@ -58,6 +58,45 @@ const APP_ALIASES = {
   ספוטיפיי: 'com.spotify.music',
   calendar: 'com.google.android.calendar',
   יומן: 'com.google.android.calendar',
+  'youtube music': 'com.google.android.apps.youtube.music',
+  'יוטיוב מיוזיק': 'com.google.android.apps.youtube.music',
+  'יוטיוב מוזיקה': 'com.google.android.apps.youtube.music',
+  waze: 'com.waze',
+  וויז: 'com.waze',
+  ווייז: 'com.waze',
+  netflix: 'com.netflix.mediaclient',
+  נטפליקס: 'com.netflix.mediaclient',
+  tiktok: 'com.zhiliaoapp.musically',
+  טיקטוק: 'com.zhiliaoapp.musically',
+  facebook: 'com.facebook.katana',
+  פייסבוק: 'com.facebook.katana',
+  'play store': 'com.android.vending',
+  'חנות': 'com.android.vending',
+  'פליי סטור': 'com.android.vending',
+  clock: 'com.sec.android.app.clockpackage',
+  שעון: 'com.sec.android.app.clockpackage',
+  calculator: 'com.sec.android.app.popupcalculator',
+  מחשבון: 'com.sec.android.app.popupcalculator',
+  contacts: 'com.samsung.android.app.contacts',
+  'אנשי קשר': 'com.samsung.android.app.contacts',
+  files: 'com.sec.android.app.myfiles',
+  קבצים: 'com.sec.android.app.myfiles',
+  wolt: 'com.wolt.android',
+  וולט: 'com.wolt.android',
+  moovit: 'com.tranzmate',
+  מוביט: 'com.tranzmate',
+  discord: 'com.discord',
+  דיסקורד: 'com.discord',
+  'google home': 'com.google.android.apps.chromecast.app',
+  'גוגל הום': 'com.google.android.apps.chromecast.app',
+  tailscale: 'com.tailscale.ipn',
+  טיילסקייל: 'com.tailscale.ipn',
+  gemini: 'com.google.android.apps.bard',
+  גמיני: 'com.google.android.apps.bard',
+  'ג׳מיני': 'com.google.android.apps.bard',
+  chatgpt: 'com.openai.chatgpt',
+  claude: 'com.anthropic.claude',
+  קלוד: 'com.anthropic.claude',
 }
 
 const tunnels = new Map()
@@ -278,7 +317,18 @@ export function resolveApp(name, packages = []) {
   const alias = APP_ALIASES[q]
   if (alias && (!list.length || list.includes(alias))) return alias
   const hit = list.find((p) => p.toLowerCase().includes(q))
-  return hit || (alias && !list.length ? alias : null)
+  if (hit) return hit
+  // "YouTube Music" -> com.google.android.apps.youtube.music: every word of the name in the package, shortest wins.
+  // The 4 Dec logs had "no app named YouTube Music" while the app was installed.
+  const words = q.split(/[\s._-]+/).filter((w) => w.length > 1 && /[a-z0-9]/.test(w))
+  if (words.length) {
+    const fits = list.filter((p) => words.every((w) => p.toLowerCase().includes(w))).sort((a, b) => a.length - b.length)
+    if (fits.length) return fits[0]
+    const joined = words.join('')
+    const glued = list.filter((p) => p.toLowerCase().replace(/[._]/g, '').includes(joined)).sort((a, b) => a.length - b.length)
+    if (glued.length) return glued[0]
+  }
+  return alias && !list.length ? alias : null
 }
 
 export function phonePrompt(english = false) {
@@ -364,6 +414,12 @@ export function runAdb(args, opts) {
   return execAdb(args, opts)
 }
 
+// fwd.port is the local listening port adb must dial (127.0.0.1:<fwd.port>). Keep it: the phone's own address goes
+// under targetHost/targetPort, so a spread of { host, port } can no longer replace the local port with the phone's.
+export function tunnelRecord(fwd, host, port) {
+  return { ...fwd, targetHost: host, targetPort: port }
+}
+
 async function tunnel(host, port) {
   const key = `${host}:${port}`
   const existing = tunnels.get(key)
@@ -371,7 +427,7 @@ async function tunnel(host, port) {
   const proxy = resolvePhoneProxy()
   if (!proxy) throw new Error('פרוקסי הטלפון צריך להיות socks5:// (או PHONE_PROXY=direct)')
   const fwd = await startTcpForward({ targetHost: host, targetPort: port, proxy })
-  const record = { ...fwd, host, port }
+  const record = tunnelRecord(fwd, host, port)
   tunnels.set(key, record)
   return record
 }

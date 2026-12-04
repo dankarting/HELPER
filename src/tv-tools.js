@@ -132,7 +132,7 @@ export const tvTools = [
     name: 'tv_do',
     enabled: tvConnected,
     description: 'מבצע כל משימה בטלוויזיה מקצה לקצה: הסוכן רואה מה יש על המסך (רשימה וצילום) ולוחץ כמו בשלט עד שזה קורה. "תפעיל בסטרימיו את נפוליאון ותבחר מקור", "תמצא את הפרק הבא של...", "תדליק כתוביות", "תשים ביוטיוב שיר של...". לכל מה שהשלט הפשוט, tv_power_on, tv_power_off ו-tv_play לא גומרים לבד. אל תשתמש בזה רק כדי להדליק או לכבות את המקרן או הטלוויזיה. קנייה או השכרה באפליקציה עוצרת לאישור. מחזיר DONE, NEED_USER, DENIED או FAIL.',
-    parameters: obj({ goal: str('המטרה במילים של המשתמש, מלאה, עם שם הסרט/סדרה באנגלית אם יש') }),
+    parameters: obj({ goal: str('הבקשה של המשתמש כמו שהיא, במילים שלו. אל תוסיף שלבים או דרישות שהוא לא ביקש (למשל דף מקורות או בחירת מקור כשביקש רק לפתוח). מותר להוסיף בסוגריים את שם הסרט/סדרה באנגלית') }),
     async run({ goal }, ctx) {
       // It can take minutes (a torrent buffering), longer than the TV waits for an answer: it runs in the background,
       // and its outcome goes up on the TV screen and comes in the chat.

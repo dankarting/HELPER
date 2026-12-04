@@ -36,9 +36,10 @@ import { backupTick } from './backup.js'
 import { humanError } from './style.js'
 import { takeProactiveSlot } from './metrics.js'
 import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand } from './notice-learning.js'
-import { parsePhoneMessage, handlePhoneCommand } from './phone.js'
+import { parsePhoneMessage, handlePhoneCommand, phoneEnabled, phoneStatus } from './phone.js'
+import { doctorReport, parseDoctor } from './doctor.js'
 import { announceRelease } from './release-notes.js'
-import { parseLiveCall, liveCallReply, LIVE_NOTE } from './live-voice.js'
+import { parseLiveCall, liveCallReply, LIVE_NOTE, withHandoff, liveVoiceFrom } from './live-voice.js'
 import { presentSpeech } from './face.js'
 import * as groups from './groups.js'
 import * as schoolwork from './schoolwork.js'
@@ -57,6 +58,7 @@ import { createEventFeed, eventsConfig } from './panel-events.js'
 import { createExecutor } from './panel-execute.js'
 import { panelContext } from './panel-scopes.js'
 import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat, recoverInstinct, flushInstinctRecovery, instinctRecoveryPending, reconcileInstinctRecovery } from './instinct.js'
+import { approvalScope, preApproved, remember, parseAnswer, answerHint, toolLabel, trustCommand, noteOutcome } from './approvals.js'
 
 if (!config.llm.apiKey || !config.llm.model) {
   console.log('חסר LLM_API_KEY או LLM_MODEL. העתק את .env.example ל-.env ומלא אותם.')
@@ -134,6 +136,8 @@ const EXAMPLES = `*דברים לנסות*
 • לשלוח לי תמונה של דף עבודה, PDF או הודעה קולית`
 const HELP = `*פקודות*
 /status - מה מחובר ואחרי מה אני עוקב
+/doctor (או "מה לא עובד") - מה תקוע עכשיו ומה מתקן את זה
+/trust - על מה הפסקתי לשאול "כן?" (ואיך להחזיר)
 /wake - מדליק את המחשב מרחוק
 /watch status - מעקב שקט: מה נצפה, כמה סונן, מה מושתק או מוגבר (/watch לכל הפקודות)
 עצור - מפסיק את מה שאני עושה עכשיו, כולל משימות ברקע, ומוותר על מה שחיכה בתור
@@ -206,6 +210,9 @@ const wa = await startWhatsApp(async (m) => {
     return console.log(`[instinct] ${done}`)
   }
   if (!isOwner(m)) return
+  // A message of his that this device could not decrypt (src/whatsapp.js). Told once an hour at most, and the second
+  // time in an hour with what fixes it for good.
+  if (m.unreadable) return tellUnreadable(m.unreadable)
   const text = m.text.trim()
 
   // A reaction only ever answers a pending approval: thumbs-up approves, thumbs-down cancels, anything else is ignored.
@@ -272,11 +279,16 @@ const wa = await startWhatsApp(async (m) => {
   if (pendingConfirm) {
     const resolve = pendingConfirm
     pendingConfirm = null
-    const yes = /^(כן|אשר|מאשר|yes|y|ok|אוקיי|אוקי|👍|✅)(?=$|[\s.,!])/i.test(text)
-    resolve(yes)
+    const answer = parseAnswer(text)
+    resolve(answer === 'always' ? 'always' : answer === 'yes')
     // "לא" just cancels. Anything else cancels too, and is then answered as the new message it is, since with
     // tasks in the background he may be talking about something else.
-    if (yes || /^(לא|בטל|ביטול|no|n|👎|❌)(?=$|[\s.,!])/i.test(text)) return
+    if (answer) return
+  }
+  const trustReply = trustCommand(state, text)
+  if (trustReply) {
+    save()
+    return wa.send(state.owner.jid, trustReply)
   }
   if (text === '/help') return wa.send(state.owner.jid, HELP)
   // A shortcut: no model, no queue, no cost. It answers while a long turn is still running.
@@ -285,6 +297,8 @@ const wa = await startWhatsApp(async (m) => {
   // Only a command typed by the owner here reaches the watch registry. Nothing read from mail or the web can.
   if (text === '/watch' || text.startsWith('/watch ')) return wa.send(state.owner.jid, await monitoring.command(text))
   if (text === '/status') return wa.send(state.owner.jid, status(wa.connectedSince()))
+  // "/doctor" / "מה לא עובד": what is broken and what fixes it, no model (src/doctor.js).
+  if (parseDoctor(text)) return wa.send(state.owner.jid, await doctorNow())
   if (text === '/compact') {
     const done = await compact(true).catch((e) => (console.log(`[compact] ${e.message}`), false))
     return wa.send(state.owner.jid, done ? 'סיכמתי את השיחה עד עכשיו ופיניתי מקום.' : 'אין מה לסכם כרגע.')
@@ -428,6 +442,28 @@ async function pairWithSelf(me) {
   if (state.owner) tellRelease()
 }
 
+async function doctorNow() {
+  const phone = phoneEnabled() ? await phoneStatus().then((p) => p.connected || Boolean(p.app?.connected)).catch(() => false) : null
+  const voice = liveVoiceFrom()
+  return doctorReport({
+    whatsapp: Boolean(wa.connectedSince()),
+    phone,
+    tv: tvConnected() ? true : null,
+    pc: config.pcBridge.secret && process.platform !== 'win32' ? bridgeConnected() : null,
+    voice: voice.enabled ? voice.ready : null,
+  })
+}
+
+let unreadableToldAt = 0
+function tellUnreadable({ count }) {
+  state.waUnreadable = { count: Date.now() - (state.waUnreadable?.at || 0) < 86400000 ? (state.waUnreadable.count || 0) + 1 : 1, at: Date.now() }
+  save()
+  if (Date.now() - unreadableToldAt < 3600000 && count !== 3) return
+  unreadableToldAt = Date.now()
+  const more = count >= 3 ? '\nזה קורה שוב ושוב, אז כנראה ההצפנה בין הטלפון לשרת התבלבלה. מה שמתקן: וואטסאפ בטלפון ← מכשירים מקושרים ← לנתק את HELPER ולסרוק מחדש מאתר ההגדרות.' : ''
+  wa.send(state.owner.jid, `⚠️ הגיעה ממך הודעה שלא הצלחתי לפתוח (תקלת הצפנה של וואטסאפ). אם לא עניתי על משהו, שלח אותו שוב.${more}`).catch(() => {})
+}
+
 function tellRelease() {
   announceRelease({ send: (text) => wa.send(state.owner.jid, text) }).catch((e) => console.log(`[release] ${e.message}`))
 }
@@ -447,7 +483,19 @@ function confirm(question, media) {
     declineNext = false
     return Promise.resolve(false)
   }
-  const asked = confirmChain.then(() => askOnce(question, media))
+  // Already approved for this turn, or for good with "תמיד" (src/approvals.js). Never for sends, money or admin.
+  const scope = approvalScope.getStore()
+  if (preApproved(state, scope)) {
+    console.log(`[approve] ${scope.key} approved earlier, not asking again`)
+    noteOutcome(scope, 'trusted')
+    return Promise.resolve(true)
+  }
+  const asked = confirmChain
+    .then(() => (preApproved(state, scope) ? (noteOutcome(scope, 'trusted'), true) : askOnce(question, media, scope)))
+    .then((yes) => {
+      if (scope?.outcomes?.at(-1) !== 'trusted') noteOutcome(scope, yes ? 'approved' : 'declined')
+      return yes
+    })
   confirmChain = asked.catch(() => {})
   return asked
 }
@@ -479,18 +527,25 @@ function background(title, instruction, run) {
   return job
 }
 
-function askOnce(question, media) {
+function askOnce(question, media, scope) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (pendingConfirm === done) pendingConfirm = null
       resolve(false)
     }, CONFIRM_TIMEOUT)
+    // `ok` is true/false, or the answer word from approvals.parseAnswer ('yes' / 'always'). A yes is remembered for
+    // the rest of this turn, "תמיד" for good, and only for tools that allow it.
     const done = (ok) => {
       clearTimeout(timer)
-      resolve(ok)
+      const answer = ok === 'always' ? 'always' : ok ? 'yes' : 'no'
+      if (remember(state, scope, answer)) {
+        save()
+        wa.send(state.owner.jid, `סגור, לא אשאל יותר לפני ${toolLabel(scope.key)}. לבטל: /trust`).catch(() => {})
+      }
+      resolve(answer !== 'no')
     }
     pendingConfirm = done
-    const text = `🔐 ${question}\n*כן* או 👍 לאישור, כל דבר אחר מבטל.`
+    const text = `🔐 ${question}\n${answerHint(scope?.key)}`
     const sent = media ? wa.sendMedia(state.owner.jid, { ...media, caption: text }).catch(() => wa.send(state.owner.jid, text)) : wa.send(state.owner.jid, text)
     sent.catch(() => done(false))
   })
@@ -673,15 +728,31 @@ const bridgeAsk = (text, { voice, source }) => {
 // One spoken turn. A plain home command (lights, the projector, the PC) runs at once and skips the model
 // and the queue, the same as in WhatsApp. Anything else uses the same queue, tools and WhatsApp approval
 // as a chat message. Hanging up declines an open approval.
-async function liveTurn(text, { signal } = {}) {
-  const onAbort = () => declinePendingConfirm()
+// handoffAfter (seconds): a call is not a place for a minute of silence. When the turn is still running after that
+// long, the caller hears one line ("I'm on it, I'll send it on WhatsApp"), the turn keeps going without the call, and
+// its answer arrives in WhatsApp. Hanging up after the handoff no longer stops it.
+async function liveTurn(text, { signal, handoffAfter = 0 } = {}) {
+  const ac = new AbortController()
+  let handedOff = false
+  const onAbort = () => {
+    if (handedOff) return
+    declinePendingConfirm()
+    ac.abort()
+  }
+  if (signal?.aborted) onAbort()
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const quick = await fastCommand(text)
     if (quick) return quick.reply
-    const run = queue.then(() => runTurn(`${LIVE_NOTE}\n${text}`, { source: 'live', confirm, sendMedia, say, signal }))
+    const run = queue.then(() => runTurn(`${LIVE_NOTE}\n${text}`, { source: 'live', confirm, sendMedia, say, signal: ac.signal }))
     queue = run.catch(() => {}).then(() => compact().catch(() => {}))
-    return await run
+    return await withHandoff(run, handoffAfter, {
+      onLate: () => {
+        handedOff = true
+        console.log(`[live] turn still running after ${handoffAfter}s; the answer goes to WhatsApp`)
+      },
+      deliver: (text) => say(text).catch(() => {}),
+    })
   } finally {
     signal?.removeEventListener('abort', onAbort)
     declineNext = false

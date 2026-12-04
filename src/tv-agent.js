@@ -47,15 +47,19 @@ screen and which element has the focus, and sometimes a screenshot. Choose exact
 - {"type": "find", "title": "<English title>", "year": "<optional>", "kind": "movie|series"}   its IMDb id from Stremio's catalog, for a stremio:///detail link
 - {"type": "look"}                                  your next observation includes a screenshot (when the list is not enough: video, posters, a player)
 - {"type": "wait", "amount": <seconds 1-10>}`,
-    tips: `Start with open_app or open_url when one fits, instead of walking menus from Home.
+    tips: `First look at the screen: if what he asked for is already there (for example the video he asked for is already
+playing, its time moving), answer done at once. Never go beyond what he asked: do not leave a playing video, open a
+page or pick a source unless he asked for that.
+Start with open_app or open_url when one fits, instead of walking menus from Home.
 Links that work: Stremio movie page stremio:///detail/movie/<imdb id>, series stremio:///detail/series/<imdb id>,
 Stremio search stremio:///search?search=<words>; YouTube https://www.youtube.com/results?search_query=<words>.
 Titles in apps are mostly in English: search "Napoleon", not "נפוליאון".
-A film or series in Stremio: first "find" it, then open_url its stremio:///detail link with app Stremio. That lands on
-its page with the sources, with no searching.
+A film or series in Stremio that is not already open or playing: first "find" it, then open_url its stremio:///detail
+link with app Stremio. That lands on its page with the sources, with no searching. "Continue"/"the last thing I watched"
+means the Continue Watching row: select it and stop once it plays.
 If a select changed nothing on the screen, the element ignores clicks: move the focus to it with the arrows and press OK.
 Prefer "select" by index; when an element has no index, move the focus with the arrows and press OK.
-In Stremio, a movie page lists sources (streams); pick the first one that looks playable (higher quality is fine) and
+Only when he asked to play it: in Stremio, a movie page lists sources (streams); pick the first one that looks playable (higher quality is fine) and
 it starts. "Failed to connect to 127.0.0.1:11470" means Stremio's own streaming server on the TV is down: switching
 player (VLC/MPV) will not help, and neither does back: it died inside the running app. Use restart_app for Stremio
 with the movie page link (stremio:///detail/movie/<imdb id>), wait 8 seconds for the server, then pick the source again.
@@ -70,6 +74,8 @@ button switches between them, so press it only when it shows play. The media pla
 Write "thought", "found" and "step" in Hebrew, whatever language the screen is in (source names stay as they are).
 Add "step": 2-4 words in Hebrew (עברית, never Arabic or English) of what you are doing now ("מחפש את הסרט", "בוחר מקור").`,
     maxSteps: 35,
+    // Stop the moment the screen shows what he asked, in his words (computer-use.js: goal_met).
+    literalGoal: true,
     commit: TV_COMMIT,
     // Its pictures are of the TV, never of this machine's browser, so a vault fill does not withhold them.
     vaultView: false,

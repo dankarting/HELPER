@@ -4,7 +4,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import './secret-logs.js'
 import pino from 'pino'
 import QRCode from 'qrcode'
-import baileys, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, normalizeMessageContent, jidNormalizedUser, downloadMediaMessage, downloadAndProcessHistorySyncNotification, proto } from '@whiskeysockets/baileys'
+import baileys, { useMultiFileAuthState, makeCacheableSignalKeyStore, DisconnectReason, fetchLatestBaileysVersion, normalizeMessageContent, jidNormalizedUser, downloadMediaMessage, downloadAndProcessHistorySyncNotification, proto } from '@whiskeysockets/baileys'
 import { DATA_DIR } from './config.js'
 import { state as store, save } from './store.js'
 import { ingestGroupMetadata, syncParticipatingGroups, isSchoolworkGroup } from './groups.js'
@@ -112,7 +112,10 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
     // ignores RECENT and ON_DEMAND history — including school-group homework photos.
     const HistType = proto.Message?.HistorySyncNotification?.HistorySyncType || {}
     sock = makeWASocket({
-      auth: state,
+      // The signal keys go through Baileys' in-memory cache in front of the files. Without it every message reads and
+      // writes session files on its own, and two at once can leave a stale session: "Bad MAC" on the next message,
+      // which then never reaches the assistant (4 Dec 2026 logs: over a thousand of them after a fresh link).
+      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
       version,
       logger,
       markOnlineOnConnect: false,
@@ -376,6 +379,13 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           takeGroupMessage(msg)
           continue
         }
+        // A message WhatsApp delivered but this device could not decrypt (Bad MAC / no session). Baileys already asks
+        // the sender's phone to send it again; if no readable copy arrives in UNREADABLE_WAIT, the owner is told,
+        // so a message of his is never lost in silence. Groups and other people's chats are not reported.
+        if (jid && !msg.message && msg.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT && !/@(g\.us|broadcast|newsletter)$/.test(jid)) {
+          noteUnreadable(msg, jid)
+          continue
+        }
         if (!jid || !msg.message || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) continue
         if (!msg.key.fromMe && msg.pushName) learn([{ id: msg.key.senderPn || jid, notify: msg.pushName }], false)
         const sentAt = Number(msg.messageTimestamp)
@@ -430,6 +440,29 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
         run({ ...base(), text, getMedia, ...(location && { location }) })
       }
     })
+  }
+
+  // Undecryptable messages from the owner's chat (see the upsert above).
+  const UNREADABLE_WAIT = 25000
+  const unreadable = { count: 0, since: 0 }
+  function noteUnreadable(msg, jid) {
+    const id = msg.key?.id
+    const jids = [jid, msg.key?.senderPn, msg.key?.remoteJidAlt].filter(Boolean).map(jidNormalizedUser)
+    const own = ownIds()
+    const m = { jids, fromMe: Boolean(msg.key?.fromMe), selfChat: jids.some((j) => own.includes(j)), key: msg.key, lateSeconds: 0 }
+    let mine = false
+    try {
+      mine = Boolean(eligible(m))
+    } catch {}
+    if (!mine || !id) return
+    const reason = String(msg.messageStubParameters?.[0] || 'unknown').slice(0, 60)
+    console.log(`[whatsapp] could not decrypt a message in the owner's chat (${reason}); waiting for a resend`)
+    setTimeout(() => {
+      if (seen.has(id)) return
+      if (Date.now() - unreadable.since > 3600000) Object.assign(unreadable, { count: 0, since: Date.now() })
+      unreadable.count++
+      Promise.resolve(onMessage({ ...m, text: '', unreadable: { reason, count: unreadable.count }, getMedia: async () => null })).catch((e) => console.log(`[whatsapp] ${e.message}`))
+    }, UNREADABLE_WAIT).unref?.()
   }
 
   let schoolMediaTail = Promise.resolve()

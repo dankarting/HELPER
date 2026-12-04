@@ -97,5 +97,37 @@ ok(formatTvNodes(SCREENS.movie.nodes).includes('[1] "Torrentio 1080p" (focused, 
   ok(err.includes('2.8'), 'an older home screen is named, not a silent failure')
 }
 
+{
+  // A request that is already on the screen ends there, and the agent does not add steps of its own.
+  const { tips } = tvBody({ call: fakeTv().call })
+  ok(/already\s+playing/.test(tips) && /done at once/.test(tips), 'what he asked for already on screen is done at once')
+  ok(/Never go beyond what he asked/.test(tips), 'the agent does not go beyond the request')
+  const { tvTools } = await import('./tv-tools.js')
+  const goal = tvTools.find((t) => t.name === 'tv_do').parameters.properties.goal.description
+  ok(goal.includes('אל תוסיף שלבים'), 'tv_do passes his request as is, without added steps')
+}
+
+{
+  // The film already plays and the model, wanting "one more step", picks back: goal_met stops it before that key.
+  const tv = fakeTv()
+  const model = script([{ thought: 'הסרט כבר מתנגן, אבל אפתח את דף המקורות', goal_met: true, action: { type: 'key', keys: 'back' } }])
+  const out = await runOnTv('תפתח בסטרימיו את מה שראיתי אחרון', {}, { call: tv.call, think: model.think })
+  ok(out.startsWith('DONE'), 'goal_met ends the run: ' + out.split('\n')[0])
+  ok(!tv.calls.some((c) => c.op === 'act' && c.args.keys === 'back'), 'the back key after goal_met is never pressed')
+  ok(model.all.some((t) => /goal_met/.test(t) && /Leaving a screen that already met the goal/.test(t)), 'the model is told the literal-goal rule')
+}
+
+{
+  // goal_met never skips a gate: a commit still goes to approval.
+  const tv = fakeTv()
+  const model = script([
+    { thought: 'open', action: { type: 'open_url', url: 'stremio:///detail/movie/tt13287846', app: 'Stremio' } },
+    { thought: 'rent', goal_met: true, action: { type: 'gate', kind: 'payment', site: 'Stremio', items: 'Rent', total: '19.90', then: { type: 'select', index: 2 } } },
+  ])
+  let asked = 0
+  await runOnTv('תשכור את נפוליאון', { confirm: async () => (asked++, false) }, { call: tv.call, think: model.think })
+  ok(asked === 1 && !tv.calls.some((c) => c.op === 'act' && c.args.index === 2), 'goal_met does not bypass a gate')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)
