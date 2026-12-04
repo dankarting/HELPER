@@ -36,9 +36,10 @@ import { backupTick } from './backup.js'
 import { humanError } from './style.js'
 import { takeProactiveSlot } from './metrics.js'
 import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand } from './notice-learning.js'
-import { parsePhoneMessage, handlePhoneCommand } from './phone.js'
+import { parsePhoneMessage, handlePhoneCommand, phoneEnabled, phoneStatus } from './phone.js'
+import { doctorReport, parseDoctor } from './doctor.js'
 import { announceRelease } from './release-notes.js'
-import { parseLiveCall, liveCallReply, LIVE_NOTE, withHandoff } from './live-voice.js'
+import { parseLiveCall, liveCallReply, LIVE_NOTE, withHandoff, liveVoiceFrom } from './live-voice.js'
 import { presentSpeech } from './face.js'
 import * as groups from './groups.js'
 import * as schoolwork from './schoolwork.js'
@@ -135,6 +136,7 @@ const EXAMPLES = `*דברים לנסות*
 • לשלוח לי תמונה של דף עבודה, PDF או הודעה קולית`
 const HELP = `*פקודות*
 /status - מה מחובר ואחרי מה אני עוקב
+/doctor (או "מה לא עובד") - מה תקוע עכשיו ומה מתקן את זה
 /trust - על מה הפסקתי לשאול "כן?" (ואיך להחזיר)
 /wake - מדליק את המחשב מרחוק
 /watch status - מעקב שקט: מה נצפה, כמה סונן, מה מושתק או מוגבר (/watch לכל הפקודות)
@@ -295,6 +297,8 @@ const wa = await startWhatsApp(async (m) => {
   // Only a command typed by the owner here reaches the watch registry. Nothing read from mail or the web can.
   if (text === '/watch' || text.startsWith('/watch ')) return wa.send(state.owner.jid, await monitoring.command(text))
   if (text === '/status') return wa.send(state.owner.jid, status(wa.connectedSince()))
+  // "/doctor" / "מה לא עובד": what is broken and what fixes it, no model (src/doctor.js).
+  if (parseDoctor(text)) return wa.send(state.owner.jid, await doctorNow())
   if (text === '/compact') {
     const done = await compact(true).catch((e) => (console.log(`[compact] ${e.message}`), false))
     return wa.send(state.owner.jid, done ? 'סיכמתי את השיחה עד עכשיו ופיניתי מקום.' : 'אין מה לסכם כרגע.')
@@ -438,8 +442,22 @@ async function pairWithSelf(me) {
   if (state.owner) tellRelease()
 }
 
+async function doctorNow() {
+  const phone = phoneEnabled() ? await phoneStatus().then((p) => p.connected || Boolean(p.app?.connected)).catch(() => false) : null
+  const voice = liveVoiceFrom()
+  return doctorReport({
+    whatsapp: Boolean(wa.connectedSince()),
+    phone,
+    tv: tvConnected() ? true : null,
+    pc: config.pcBridge.secret && process.platform !== 'win32' ? bridgeConnected() : null,
+    voice: voice.enabled ? voice.ready : null,
+  })
+}
+
 let unreadableToldAt = 0
 function tellUnreadable({ count }) {
+  state.waUnreadable = { count: Date.now() - (state.waUnreadable?.at || 0) < 86400000 ? (state.waUnreadable.count || 0) + 1 : 1, at: Date.now() }
+  save()
   if (Date.now() - unreadableToldAt < 3600000 && count !== 3) return
   unreadableToldAt = Date.now()
   const more = count >= 3 ? '\nזה קורה שוב ושוב, אז כנראה ההצפנה בין הטלפון לשרת התבלבלה. מה שמתקן: וואטסאפ בטלפון ← מכשירים מקושרים ← לנתק את HELPER ולסרוק מחדש מאתר ההגדרות.' : ''
