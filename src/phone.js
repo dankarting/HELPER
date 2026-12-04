@@ -364,6 +364,12 @@ export function runAdb(args, opts) {
   return execAdb(args, opts)
 }
 
+// fwd.port is the local listening port adb must dial (127.0.0.1:<fwd.port>). Keep it: the phone's own address goes
+// under targetHost/targetPort, so a spread of { host, port } can no longer replace the local port with the phone's.
+export function tunnelRecord(fwd, host, port) {
+  return { ...fwd, targetHost: host, targetPort: port }
+}
+
 async function tunnel(host, port) {
   const key = `${host}:${port}`
   const existing = tunnels.get(key)
@@ -371,7 +377,7 @@ async function tunnel(host, port) {
   const proxy = resolvePhoneProxy()
   if (!proxy) throw new Error('פרוקסי הטלפון צריך להיות socks5:// (או PHONE_PROXY=direct)')
   const fwd = await startTcpForward({ targetHost: host, targetPort: port, proxy })
-  const record = { ...fwd, host, port }
+  const record = tunnelRecord(fwd, host, port)
   tunnels.set(key, record)
   return record
 }
