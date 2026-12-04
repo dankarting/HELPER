@@ -17,12 +17,13 @@ export const approvalScope = new AsyncLocalStorage()
 
 // Tools that may be approved once per turn or for good. Everything else asks every time.
 export const TRUSTABLE = new Set([
-  'pc_type', 'pc_press_key', 'pc_unlock', 'pc_clipboard_get', 'pc_clipboard_set', 'pc_close_app',
+  'pc_type', 'pc_press_key', 'pc_clipboard_set', 'pc_close_app',
   'pc_organize_downloads', 'write_file', 'claude_code', 'create_music', 'create_video', 'study_plan',
   'memory_confirm', 'skill_confirm', 'calendar_update', 'phone_open_app', 'phone_key', 'phone_swipe',
 ])
-// Approved once per turn, never "for good": a tap or typed text on the phone can land on a Send button.
-export const TURN_ONLY = new Set(['phone_tap', 'phone_type_text'])
+// Approved once per turn, never "for good": a tap or typed text on the phone can land on a Send button, unlocking
+// the PC and reading its clipboard (passwords live there) stay a fresh question every time he asks.
+export const TURN_ONLY = new Set(['phone_tap', 'phone_type_text', 'pc_unlock', 'pc_clipboard_get'])
 
 // Hebrew display names for /trust and for the "תמיד" line. Unknown tools show their own name.
 const NAMES = {

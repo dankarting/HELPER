@@ -14,6 +14,13 @@ from livekit.agents import Agent, AgentServer, AgentSession, JobProcess, functio
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 from livekit.plugins import groq, silero
 
+# Imported here, on the main process at start, not inside the call: importing it when a call starts blocked the
+# event loop for the first seconds of the call (4 Dec 2026 voice-agent log), which is dead air for the caller.
+try:
+    from livekit.plugins import elevenlabs
+except ImportError:  # pragma: no cover - the image installs it
+    elevenlabs = None
+
 from edge_pcm import choose_voice, iter_pcm, pcm_frames, tts_provider
 from fish_pcm import fish_configured, iter_fish_pcm, live_tts_provider
 
@@ -79,9 +86,7 @@ def stt_options():
         or "scribe_v3_live"
     )
     # A leftover Groq Whisper id in LIVE_VOICE_STT_MODEL must not select Scribe.
-    if el_key and not str(el_model).startswith("whisper"):
-        from livekit.plugins import elevenlabs
-
+    if el_key and elevenlabs is not None and not str(el_model).startswith("whisper"):
         print(f"STT: elevenlabs {el_model}")
         return elevenlabs.STT(
             api_key=el_key,
