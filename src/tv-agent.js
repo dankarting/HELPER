@@ -47,7 +47,10 @@ screen and which element has the focus, and sometimes a screenshot. Choose exact
 - {"type": "find", "title": "<English title>", "year": "<optional>", "kind": "movie|series"}   its IMDb id from Stremio's catalog, for a stremio:///detail link
 - {"type": "look"}                                  your next observation includes a screenshot (when the list is not enough: video, posters, a player)
 - {"type": "wait", "amount": <seconds 1-10>}`,
-    tips: `Start with open_app or open_url when one fits, instead of walking menus from Home.
+    tips: `First look at the screen: if what he asked for is already there (for example the video he asked for is already
+playing, its time moving), answer done at once. Never go beyond what he asked: do not leave a playing video, open a
+page or pick a source unless he asked for that.
+Start with open_app or open_url when one fits, instead of walking menus from Home.
 Links that work: Stremio movie page stremio:///detail/movie/<imdb id>, series stremio:///detail/series/<imdb id>,
 Stremio search stremio:///search?search=<words>; YouTube https://www.youtube.com/results?search_query=<words>.
 Titles in apps are mostly in English: search "Napoleon", not "נפוליאון".

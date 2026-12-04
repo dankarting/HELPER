@@ -97,5 +97,15 @@ ok(formatTvNodes(SCREENS.movie.nodes).includes('[1] "Torrentio 1080p" (focused, 
   ok(err.includes('2.8'), 'an older home screen is named, not a silent failure')
 }
 
+{
+  // A request that is already on the screen ends there, and the agent does not add steps of its own.
+  const { tips } = tvBody({ call: fakeTv().call })
+  ok(/already\s+playing/.test(tips) && /done at once/.test(tips), 'what he asked for already on screen is done at once')
+  ok(/Never go beyond what he asked/.test(tips), 'the agent does not go beyond the request')
+  const { tvTools } = await import('./tv-tools.js')
+  const goal = tvTools.find((t) => t.name === 'tv_do').parameters.properties.goal.description
+  ok(goal.includes('אל תוסיף שלבים'), 'tv_do passes his request as is, without added steps')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)
