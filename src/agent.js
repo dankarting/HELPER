@@ -30,6 +30,7 @@ import { learnFrom } from './memory-learn.js'
 import { tryOrchestrateAgentTeam } from './agent-team/orchestrator.js'
 import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planText, savedPlan, keepPlan, clearPlan } from './planner.js'
 import { proactiveRules, loopsBlock, noteUserMessage } from './proactive.js'
+import { goalRules, goalsBlock } from './goals.js'
 import { checkLinks } from './links.js'
 import { conduct } from './team/conductor.js'
 import { listJobs } from './jobs.js'
@@ -125,6 +126,7 @@ ${on('school') && sessionEnabled() ? `- Webtop (${config.webtop.url}): fetch_pag
 - Be economical: every tool call costs time. Use the fewest calls that answer the question, at most 3 for a lookup, then answer with what you have and say what you did not check. A goal with a plan takes the calls its steps need.
 - ${agentRules(true)}
 - ${proactiveRules(true)}
+- ${goalRules(true)}
 - Older tool output is shortened after you read it. When a page gives you a fact you need (a price, a date), carry it forward in your own words.
 - Save lasting facts with remember without asking. A reminder is a fixed text; schedule_task is a real check you run later.
 - Prices and facts: read the page before quoting, always give the link.
@@ -196,6 +198,7 @@ ${on('pc') && pcEnabled() ? '• לילה טוב: כשהוא אומר "לילה 
 • אם כלי נכשל, אמור מה נכשל ולמה.
 • ${agentRules(false)}
 • ${proactiveRules(false)}
+• ${goalRules(false)}
 ${config.learning && on('learning') ? `• לימוד עצמי: כשמבקשים ממך משהו שאתה לא יודע איך לעשות, קודם skill_search. אין לקח? קרא ל-learn_how: הוא לומד את זה ב-Claude Code או ב-Gemini, ברקע, לא אתה, כדי לא לשרוף את המודל הזה. אמור למשתמש בשורה אחת שאתה לומד ושתחזור אליו, ואל תחקור בעצמך לצורך הלימוד. לא הצלחת בכלל: skill_gap. צריך יכולת בקוד (המרה, חישוב, פענוח) ואין כלי שמכסה אותה: build_tool. לקחים וכלים חדשים נכנסים רק באישור המשתמש.
 ` : ''}${locationLine() ? `\n${locationLine()}\n` : ''}
 ${agent ? `${agent}\n\n` : ''}זיכרון על המשתמש:
@@ -590,6 +593,8 @@ async function work(messages, ctx, scaffold) {
   const learning = isolated ? '' : learningBlock(recall, { english: config.llm.light })
   // What he left open, so a message that settles one closes it. Read once per turn: open_loop answers for itself.
   const loops = isolated ? '' : loopsBlock(config.llm.light)
+  // His long goals (src/goals.js), so a message about one of them updates it instead of starting over.
+  const goals = isolated ? '' : goalsBlock(config.llm.light)
   // A background task is long work by definition; a scheduled check is usually one lookup.
   const goalHint = !isolated && (ctx.source === 'job' || (ctx.source !== 'task' && looksLikeGoal(query)))
   // What this message is about: only those areas' tools and instructions are sent (src/domains.js). tool_search,
@@ -607,7 +612,7 @@ async function work(messages, ctx, scaffold) {
     const defs = toolDefs(tools)
     shortenOldResults(messages)
     // A scheduled run has nobody waiting on it, so it waits for the main model rather than settle for a weaker one.
-    const agent = isolated ? '' : [planBlock(ctx, config.llm.light, goalHint), jobsLine(config.llm.light), loops].filter(Boolean).join('\n\n')
+    const agent = isolated ? '' : [planBlock(ctx, config.llm.light, goalHint), jobsLine(config.llm.light), loops, goals].filter(Boolean).join('\n\n')
     const system = isolated ? ctx.systemPrompt : systemPrompt(memory, learning, agent, config.routing ? ctx.domains : undefined, outbound)
     const msg = await llm([{ role: 'system', content: spokenReplySystem(system, ctx) }, ...messages], defs, turnModel(ctx), ctx?.patient ? LONG_PATIENCE : undefined, undefined, signal)
     const assistant = { role: 'assistant', content: msg.content ?? '' }

@@ -240,6 +240,13 @@ const build = () => ({
   learning: ['on', '1', 'true', 'yes'].includes(env('SELF_LEARNING').toLowerCase()),
   // One Hebrew WhatsApp note after a deploy. UPDATE_NOTES=off skips it; anything else (including unset) sends.
   updateNotes: !['off', '0', 'false', 'no'].includes(env('UPDATE_NOTES', 'on').toLowerCase()),
+  // Long goals (src/goals.js): goals of days to weeks that Helper keeps working on in the background, with tools that
+  // only read or write its own state. GOALS=off removes the tool and stops the sessions. GOAL_RUNS_PER_DAY caps the
+  // sessions across all goals (0 = no sessions; the goals stay and can still be talked about).
+  goals: {
+    enabled: !['off', '0', 'false', 'no'].includes(env('GOALS', 'on').toLowerCase()),
+    runsPerDay: Math.max(0, Math.min(12, Number(env('GOAL_RUNS_PER_DAY', '3')) || 0)),
+  },
   // Agent mode (src/planner.js): a goal of several stages gets a plan, steps and a check against "done" before the
   // answer. The plan stays to itself by default: a card before the answer splits one reply into two messages.
   // AGENT_SHOW_PLAN=on sends it once in the chat.

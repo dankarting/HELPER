@@ -55,6 +55,7 @@ const TESTS = [
   'src/flights-selftest.js',
   'src/stays-selftest.js',
   'src/proactive-selftest.js',
+  'src/goals-selftest.js',
   'src/logs-selftest.js',
   'src/instinct-selftest.js',
   'src/instinct-continuity-selftest.js',

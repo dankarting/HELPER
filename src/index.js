@@ -597,8 +597,9 @@ if (fs.existsSync(DEPLOY_NOTICE)) {
   if (text) outbox.notify(text, true).catch(() => {})
 }
 // Scheduled tasks wait their turn in the same queue as chat messages, so two model runs never interleave.
-const scheduledTask = (instruction, { noAsk = false } = {}) => {
-  const run = queue.then(() => runTask(instruction, { source: 'task', confirm: noAsk ? async () => false : confirm, sendMedia, say, patient: true }))
+// A work session on a long goal (src/goals.js) adds a gate: only tools that read or touch Helper's own state run.
+const scheduledTask = (instruction, { noAsk = false, gate, goalRun } = {}) => {
+  const run = queue.then(() => runTask(instruction, { source: 'task', confirm: noAsk ? async () => false : confirm, sendMedia, say, patient: true, ...(gate ? { gate, goalRun } : {}) }))
   queue = run.catch(() => {})
   return run
 }

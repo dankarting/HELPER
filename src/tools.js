@@ -59,6 +59,7 @@ import { youtubeTools } from './youtube.js'
 import { planTool } from './planner.js'
 import { instinctTool, instinctChatTool } from './instinct.js'
 import { loopTool } from './proactive.js'
+import { goalTool } from './goals.js'
 import { birdEnabled, sendWhatsAppTemplate, sendWhatsAppText, toE164, templateParams } from './bird.js'
 
 // The Discord bot counts as linked once it has called the bridge within the last day.
@@ -758,6 +759,8 @@ tools.push(planTool)
 tools.push(instinctTool, instinctChatTool)
 // Helper's notebook of what he left open, so it can come back to it (src/proactive.js).
 tools.push(loopTool)
+// Long goals he hands over for days or weeks; Helper keeps working on them in the background (src/goals.js).
+tools.push(goalTool)
 
 // The extended toolkit is not sent to the model on every request: that would cost thousands of tokens and make the
 // model choose worse. It sees one tool, tool_search, and unlocks the few tools it needs for the turn.
@@ -802,6 +805,7 @@ const BRIEF = {
   whatsapp_groups: 'WhatsApp groups he is in. read = the actual text written in a group; use for questions about what someone wrote, e.g. was there a quiz/test in X. Pass group, hours (default 48) and query. Do not say you cannot read group messages. missed = important items only. status = every group name. on/off only when he asks.',
   school_homework: 'Open homework/assignments from Classroom, Webtop and his chosen school groups together. list = what is open (due, source, confidence, what was not checked); status = sources and freshness; done = he said he finished item N (marks it in Helper only); undo; forget only when he asks. Never say there is no homework when a source was not checked.',
   open_loop: 'Notebook of what he left open. add (no need to ask) when he will deal with it later, waits for someone, or a task stays half done, with follow_up_when; close once settled; list.',
+  long_goal: 'His long goals (days to months) that you keep working on in the background. start only when he asked or said yes, with success, boundaries, deadline, cadence, dated milestones. progress after work or when he reports progress or a change (whole milestone list). pause/resume/drop/done as he says. list.',
   update_plan: 'Plan for a goal of several stages: goal, steps with status (pending/doing/done/skipped/blocked), done_when. Call before acting and again as steps change, with the whole list. Not for a simple question.',
   remember: 'Save a lasting fact about the user.',
   forget: 'Delete a remembered fact by id.',

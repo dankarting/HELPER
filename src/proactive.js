@@ -193,6 +193,8 @@ export function checkInContext(now = Date.now()) {
   if (list.length) parts.push(`דברים פתוחים שלו:\n${list.slice(-6).map((l) => `- #${l.id} ${l.text}`).join('\n')}`)
   const plan = state.plan
   if (plan?.steps?.some((s) => s.status === 'pending' || s.status === 'doing')) parts.push(`משימה שהתחלתם ולא נגמרה: ${plan.goal}`)
+  const goals = (state.goals || []).filter((g) => g.status === 'active')
+  if (goals.length) parts.push(`מטרות ארוכות שאתה עובד עליהן: ${goals.map((g) => g.goal).join('; ')}`)
   const hw = state.homework?.open || []
   if (hw.length) parts.push(`מטלות שעוד לא הוגשו: ${hw.slice(0, 4).map((w) => `${w.title} (${w.due})`).join('; ')}`)
   if (!parts.length) return ''

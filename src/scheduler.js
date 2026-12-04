@@ -17,6 +17,7 @@ import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
 import { phoneEnabled, phoneKeepAlive } from './phone.js'
 import { mayReachOut, markReachedOut, takeDueLoop, followUpPrompt, checkInContext } from './proactive.js'
 import * as schoolwork from './schoolwork.js'
+import { takeDueGoal, goalWorkPrompt, goalRunGate } from './goals.js'
 
 const NEWS_WINDOW = 4 * 60
 const FIRST_CHECK_IN = 3 * 60000
@@ -439,6 +440,20 @@ async function followUps(notify, runTask) {
   await notify(reply, false, `loop:${loop.id}:${loop.nudges}`)
 }
 
+// A work session on one of his long goals (src/goals.js), once its time comes. Same pacing as follow-ups: not in
+// quiet hours, not while he is mid-conversation, not after two unanswered messages of Helper's own. The session
+// runs behind a gate (only tools that read or write Helper's own state) and with every approval answered no, so
+// nothing reaches other people, money, his calendar or his devices from here.
+async function goalWork(notify, runTask) {
+  if (inQuietHours() || !mayReachOut()) return
+  const goal = takeDueGoal()
+  if (!goal) return
+  const reply = await runTask(goalWorkPrompt(goal), { noAsk: true, gate: goalRunGate, goalRun: goal.id })
+  if (!reply) return
+  markReachedOut()
+  await notify(reply, false, `goal:${goal.id}:${goal.runs}`)
+}
+
 // Saturday evening: the coming week in one message (assignments, exams, calendar).
 async function weekly(notify) {
   const s = (state.weekly ??= { lastDate: '' })
@@ -469,7 +484,7 @@ async function news(notify) {
 }
 
 // One round, in order. The homework summary comes after Webtop and Classroom, so a read due this round is already in.
-const JOBS = [reminders, tasks, watchers, webtop, webtopUpdates, googleHome, phoneLink, lessonReminders, mail, calendar, googleCalendar, homework, schoolwork.schoolworkJob, weekly, (n) => costTick(n), news, followUps, checkIn, study]
+const JOBS = [reminders, tasks, watchers, webtop, webtopUpdates, googleHome, phoneLink, lessonReminders, mail, calendar, googleCalendar, homework, schoolwork.schoolworkJob, weekly, (n) => costTick(n), news, followUps, goalWork, checkIn, study]
 
 // runTask(instruction) => Promise<string>: runs the agent on a scheduled instruction, returns what to send ('' for nothing).
 export function startScheduler(notify, runTask = async () => '', monitoring = { handleEvent: async () => ({}), tick: async () => {} }) {
@@ -524,4 +539,4 @@ export function startScheduler(notify, runTask = async () => '', monitoring = { 
 }
 
 // Exposed for the self-tests only.
-export const _test = { followUps, checkIn, JOBS, homework, webtopUpdates }
+export const _test = { followUps, goalWork, checkIn, JOBS, homework, webtopUpdates }

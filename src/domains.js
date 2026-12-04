@@ -14,7 +14,7 @@ export const BASE = new Set([
   'remember', 'add_reminder', 'list_reminders', 'cancel_reminder', 'schedule_task', 'list_tasks', 'cancel_task',
   'start_background_task', 'send_whatsapp', 'react', 'get_news', 'web_search', 'fetch_page', 'get_weather',
   'check_mail', 'get_calendar', 'gmail_search', 'gmail_read', 'calendar_add', 'tasks_list', 'tasks_add',
-  'memory_search', 'update_plan', 'open_loop', 'tool_search',
+  'memory_search', 'update_plan', 'open_loop', 'long_goal', 'tool_search',
 ])
 
 const starts = (...prefixes) => (name) => prefixes.some((p) => name.startsWith(p))

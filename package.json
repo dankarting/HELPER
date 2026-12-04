@@ -56,6 +56,7 @@
     "check:routing": "node src/routing-selftest.js",
     "check:flights": "node src/flights-selftest.js",
     "check:proactive": "node src/proactive-selftest.js",
+    "check:goals": "node src/goals-selftest.js",
     "check:logs": "node src/logs-selftest.js",
     "check:claude-code": "node src/claude-code-selftest.js",
     "check:tv": "node src/tv-app-selftest.js",
