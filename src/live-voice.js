@@ -109,6 +109,30 @@ export function liveVoiceStatus(env = process.env) {
 
 export const LIVE_NOTE = '[שיחה חיה. התשובה תוקרא בקול: משפט או שניים, בלי עיצוב, בלי אימוג\'י, בלי קישורים ובלי רשימות. פעולה ששולחת הודעה, משלמת, מתקשרת או מוחקת מחכה לאישור בוואטסאפ כמו תמיד. אם את ממתינה לאישור, אמרי את זה במשפט אחד ואל תבצעי את הפעולה.]'
 
+// What the caller hears when a turn runs longer than the call should wait (liveTurn handoffAfter in index.js).
+const HANDOFF_LINES = ['זה לוקח לי קצת יותר זמן. אני ממשיכה על זה ושולחת לך בוואטסאפ.', 'אני על זה, זה ייקח עוד רגע. התשובה תגיע אליך בוואטסאפ.']
+export const liveHandoffLine = () => HANDOFF_LINES[Math.floor(Math.random() * HANDOFF_LINES.length)]
+
+// Waits for `run` up to `seconds` (0 = no limit). Late: calls onLate() once (it detaches the turn from the call),
+// hands the eventual answer or failure to deliver(text), and returns the handoff line now.
+export async function withHandoff(run, seconds, { onLate = () => {}, deliver = () => {}, line = liveHandoffLine } = {}) {
+  const wait = Math.max(0, Math.min(120, Number(seconds) || 0))
+  if (!wait) return await run
+  let timer
+  const LATE = Symbol('late')
+  const late = new Promise((resolve) => (timer = setTimeout(() => resolve(LATE), wait * 1000)))
+  try {
+    const first = await Promise.race([run, late])
+    if (first !== LATE) return first
+  } finally {
+    clearTimeout(timer)
+  }
+  onLate()
+  run.then((reply) => reply && deliver(`📞 ${reply}`), (e) => e?.name !== 'Aborted' && deliver(`📞 לא הצלחתי לסיים את מה שביקשת בשיחה: ${e?.message || e}`))
+    .catch(() => {})
+  return line()
+}
+
 // Whole message only. "תתקשר לאמא" and "תתקשר אליי מחר" stay with the model.
 export function parseLiveCall(text) {
   let t = String(text || '')

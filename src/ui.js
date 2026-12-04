@@ -331,7 +331,7 @@ async function liveHttp(req, res, url, { bridgeToken, liveTurn, send }) {
   let finished = false
   req.on('close', () => { if (!finished) ac.abort() })
   try {
-    const reply = await liveTurn(text.slice(0, 4000), { signal: ac.signal })
+    const reply = await liveTurn(text.slice(0, 4000), { signal: ac.signal, handoffAfter: Number(body.handoffAfter) || 0 })
     finished = true
     if (ac.signal.aborted) return
     return send(res, 200, { reply: String(reply || '') })
