@@ -33,6 +33,7 @@ import { proactiveRules, loopsBlock, noteUserMessage } from './proactive.js'
 import { checkLinks } from './links.js'
 import { conduct } from './team/conductor.js'
 import { listJobs } from './jobs.js'
+import { sharedDayNote, dayNoteBlock } from './day-note.js'
 
 const MAX_HISTORY = 60
 // In light mode the whole request has to fit a few thousand tokens, so history is folded much sooner.
@@ -104,6 +105,27 @@ const TRAVEL_HE = `• טיסות - find_flights מחזיר מחירים אמי�
 • לינה - find_stays מחזיר מלונות, או דירות כמו Airbnb (kind rental), עם מחירים אמיתיים ושולח לו תמונה. אם חסר מקום, תאריכים או מספר אנשים, שאלה אחת קצרה שמכסה הכל (איפה, מתי, כמה, מלון או דירה, תקציב ללילה). אחריה: שורה-שתיים, איפה היית לן ולמה. אף פעם לא רשימת אתרי הזמנות במקום חיפוש.
 `
 
+// How a reply looks in WhatsApp: tidy and easy to scan, never a wall of text. polish() (src/style.js) fixes the
+// symbols; this is the layout. His own remarks on how replies look are kept with remember and win over these.
+const FORMAT_HE = `צורת הכתיבה בוואטסאפ:
+• תשובה פשוטה: משפט או שניים, בלי עיצוב.
+• כמה פריטים (לו"ז, רשימה, השוואה, תוצאות): שורת פתיחה קצרה ב-*מודגש*, ואז שורה לכל פריט שמתחילה ב-•. שעה, מחיר או מספר בתחילת השורה.
+• כמה קבוצות: כותרת קצרה ב-*מודגש* לכל קבוצה ושורה ריקה ביניהן.
+• צעדים לפי סדר: 1. 2. 3.
+• הכי חשוב בשורה הראשונה. שורה אחת = רעיון אחד. בלי פסקאות ארוכות.
+• אימוג'י אחד לכל היותר לכל כותרת, לא בכל שורה.
+• רק עיצוב של וואטסאפ: *מודגש*, _נטוי_, •. בלי טבלאות, בלי כותרות Markdown, בלי **.
+• כשהוא מעיר על הצורה ("יותר קצר", "בלי אימוג'ים", "תסדר ברשימה"), שמור את זה עם remember כהעדפת כתיבה ותכתוב ככה מעכשיו.`
+const FORMAT_EN = `WhatsApp layout:
+- Simple answer: one or two sentences, no formatting.
+- Several items (schedule, list, comparison, results): a short *bold* opening line, then one line per item starting with •. Time, price or number first on the line.
+- Several groups: a short *bold* title per group and a blank line between groups.
+- Ordered steps: 1. 2. 3.
+- Most important thing on the first line. One idea per line, no long paragraphs.
+- At most one emoji per title, never on every line.
+- WhatsApp formatting only: *bold*, _italic_, •. No tables, no Markdown headings, no **.
+- When he remarks on how replies look ("shorter", "no emojis", "make it a list"), save it with remember as a writing preference and write that way from then on.`
+
 // The same instructions as systemPrompt(), in compact English: a third of the tokens, for small per-minute budgets.
 // The tools describe themselves, so only what they cannot say is spelled out here.
 function lightPrompt(now, memory, learning = '', agent = '', domains, outbound = true) {
@@ -116,7 +138,8 @@ Coming days: ${comingDays(now)}.
 
 ${persona(domains, outbound)}
 
-Format: reply in the user's language (Hebrew by default), short like a WhatsApp message. WhatsApp formatting only: *bold*, _italic_, lists with •. No tables, no Markdown headings.
+Format: reply in the user's language (Hebrew by default), short like a WhatsApp message.
+${FORMAT_EN}
 
 Working rules:
 ${on('school') && sessionEnabled() ? `- Webtop (${config.webtop.url}): fetch_page on this site reads the user's signed-in session (grades, absences, homework, messages); get_timetable gives his lesson timetable for a day. Read only. If the tool says it is not signed in, tell him to sign in again ${config.webtop.cloud ? 'on the Webtop page of the settings site. Never ask him to send the password in chat' : 'in the Webtop window'}.\n` : ''}- Do everything the message asks. If it asks for two things (a reminder and something to remember), make both tool calls, in the same step.
@@ -161,7 +184,8 @@ function systemPrompt(memory = memoryBlock('', { english: config.llm.light }), l
 אופי:
 ${persona(domains, outbound)}
 
-צורה: ענה בשפה שבה פנו אליך (ברירת מחדל עברית), קצר כמו הודעת וואטסאפ. עיצוב וואטסאפ בלבד: *מודגש*, _נטוי_, רשימות עם •. בלי טבלאות ובלי כותרות Markdown.
+צורה: ענה בשפה שבה פנו אליך (ברירת מחדל עברית), קצר כמו הודעת וואטסאפ.
+${FORMAT_HE}
 
 מה אתה יודע לעשות:
 • לזכור - כשהמשתמש מספר משהו ששווה לזכור לטווח ארוך, שמור עם remember בלי לשאול.
@@ -590,6 +614,8 @@ async function work(messages, ctx, scaffold) {
   const learning = isolated ? '' : learningBlock(recall, { english: config.llm.light })
   // What he left open, so a message that settles one closes it. Read once per turn: open_loop answers for itself.
   const loops = isolated ? '' : loopsBlock(config.llm.light)
+  // Today, ready-made (src/day-note.js): "מה יש לי היום" answered with no tool round. Read once per turn.
+  const today = isolated ? '' : dayNoteBlock(await sharedDayNote().catch(() => null), config.llm.light)
   // A background task is long work by definition; a scheduled check is usually one lookup.
   const goalHint = !isolated && (ctx.source === 'job' || (ctx.source !== 'task' && looksLikeGoal(query)))
   // What this message is about: only those areas' tools and instructions are sent (src/domains.js). tool_search,
@@ -607,7 +633,7 @@ async function work(messages, ctx, scaffold) {
     const defs = toolDefs(tools)
     shortenOldResults(messages)
     // A scheduled run has nobody waiting on it, so it waits for the main model rather than settle for a weaker one.
-    const agent = isolated ? '' : [planBlock(ctx, config.llm.light, goalHint), jobsLine(config.llm.light), loops].filter(Boolean).join('\n\n')
+    const agent = isolated ? '' : [planBlock(ctx, config.llm.light, goalHint), jobsLine(config.llm.light), loops, today].filter(Boolean).join('\n\n')
     const system = isolated ? ctx.systemPrompt : systemPrompt(memory, learning, agent, config.routing ? ctx.domains : undefined, outbound)
     const msg = await llm([{ role: 'system', content: spokenReplySystem(system, ctx) }, ...messages], defs, turnModel(ctx), ctx?.patient ? LONG_PATIENCE : undefined, undefined, signal)
     const assistant = { role: 'assistant', content: msg.content ?? '' }

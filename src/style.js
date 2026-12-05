@@ -35,6 +35,12 @@ function whatsappFormat(text) {
     .replace(/^(\s*)[-*]\s+(?=\S)/gm, '$1• ')
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => (label === url ? url : `${label}: ${url}`))
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, '')
+    // Other bullet marks, and a bullet glued to its text, become WhatsApp's one bullet: "• item".
+    .replace(/^(\s*)(?:[◦▪●▫■□➤➢►‣·]|•)\s*(?=\S)/gm, '$1• ')
+    // "1)" steps read as "1."
+    .replace(/^(\s*)(\d{1,2})\)\s+(?=\S)/gm, '$1$2. ')
+    // A bold title line in the middle of text gets air above it, so groups read apart.
+    .replace(/([^\n])\n(\*[^*\n]{1,60}\*:?)(?=\n)/g, '$1\n\n$2')
 }
 
 // One block of prose (never code).
