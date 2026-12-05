@@ -19,6 +19,10 @@ const DEFAULTS = {
   bridgeAtStart: true,         // open the bridge to this PC (Claude Code's Remote Control) when HELPER starts
   // The live avatar on the screen (ui/avatar.html). Off until the owner turns it on in the tray.
   avatarEnabled: false,
+  // The guide on the screen ("תראה לי איך…", src/guide/): a box around the control to press, step by step. Off
+  // until turned on in the tray. hideFromShare keeps HELPER's windows out of screen shares and recordings.
+  guideEnabled: false,
+  hideFromShare: false,
   avatarPos: null,             // {x, y} where it was dragged to; null: the bottom corner of the main screen
   avatarDesign: 'orb',         // the look: orb | chip | figure (tray: "אווטאר על המסך" → "עיצוב")
   // Events from HELPER on the cloud (a message went out, a task, an urgent alert): types only, never content.

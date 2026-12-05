@@ -141,6 +141,7 @@ function overlayFor(display) {
   })
   o.setAlwaysOnTop(true, 'screen-saver')
   o.setIgnoreMouseEvents(true)
+  if (store && store.settings().hideFromShare) { try { o.setContentProtection(true) } catch { } }
   o.loadFile(path.join(ROOT, 'ui', 'overlay.html'))
   watchConsole(o, 'overlay')
   o.displayId = display.id
@@ -424,6 +425,7 @@ function applyAvatar() {
   } else {
     if (!avatarState) avatarState = require('./src/avatar-state').createAvatarState({ onChange: sendAvatar })
     makeAvatar()
+    applyShareHiding()
     // The app's mode changes in many places; a look five times a second follows all of them for next to nothing.
     if (!avatarSyncTimer) avatarSyncTimer = setInterval(avatarSync, 200)
     avatarSync()
@@ -817,6 +819,18 @@ async function handleAsk(raw, { voice = false } = {}) {
 
   bubbleState({ mode: 'thinking', heard: raw })
 
+  // 0-guide. "תראה לי איך…": a box on the screen, step by step (src/guide/). "הבא" / "עצור" while it runs.
+  const gctl = mark ? null : guideControl(text)
+  if (gctl) { mode = 'idle'; return gctl === 'stopped' ? answer('עצרתי את ההדרכה') : bubbleState({ mode: 'hidden' }) }
+  const gtask = mark ? null : require('./src/guide/trigger').guideTask(text)
+  if (gtask) {
+    if (!store.settings().guideEnabled) return finish(seq, raw, 'ההדרכה על המסך כבויה. אפשר להדליק אותה במגש: "הדרכה על המסך".', 'guide', started)
+    store.log({ heard: raw, route: 'guide', ms: 0, error: false, answer: '' })
+    bubbleState({ mode: 'thinking', heard: raw, text: 'מסתכל על המסך…' })
+    getGuide().start(gtask).catch((e) => { log('guide failed', e.message); answer('ההדרכה נכשלה: ' + e.message, { error: true }) })
+    return
+  }
+
   // 0a. Spoken WhatsApp messages: "תקריא לי הודעות מדנה", "תפסיק להקריא הודעות", "תשתוק". No AI, no cloud.
   const waCmd = mark ? null : require('./src/wa-announce').waCommand(raw)
   if (waCmd) return finish(seq, raw, waCommandRun(waCmd), 'instant', started, false, waCmd.op === 'hush' ? null : voice)
@@ -1034,6 +1048,103 @@ function pointAt(x, y, label) {
   log('point', JSON.stringify({ x, y, label }))
 }
 
+// ---- the guide: "תראה לי איך…" (src/guide/) ---------------------------------------------------------
+// HELPER reads the screen and draws a box around the ONE control to press, with a line saying what and why. The
+// user clicks it themselves; HELPER reads the screen again and points at the next one. It never clicks for them.
+// Off until turned on in the tray ("הדרכה על המסך"). Ideas from NŪS Desktop (MIT): src/guide/NOTICE.md.
+
+let guide = null
+
+/** The window the user is working in: the one in front, or the last one before HELPER's own bubble took it. */
+function outsideWindow() {
+  const fg = win32.foreground()
+  if (fg && fg.title !== 'HELPER') return fg
+  const h = returnTo || lastOutside
+  return h ? win32.windows().find((w) => win32.handleId(w.hwnd) === win32.handleId(h)) || null : null
+}
+
+async function guideCapture() {
+  const shot = await screenshot(null)
+  if (!shot || !shot.image) return null
+  let img = shot.image
+  const b = shot.display.bounds                       // physical px
+  const size = img.getSize()
+  const longest = Math.max(size.width, size.height)
+  // Full size up to 2560: in apps without UI Automation the model's box IS the pointer.
+  if (longest > 2560) img = img.resize({ width: Math.round(size.width * 2560 / longest), height: Math.round(size.height * 2560 / longest), quality: 'good' })
+  const scale = shot.image.getSize().width / b.width   // image px per physical px
+  const { bitmapHash } = require('./src/guide/verify')
+  const hashOf = (im) => bitmapHash(im.resize({ width: 16, height: 16, quality: 'good' }).toBitmap())
+  return {
+    dataUrl: 'data:image/jpeg;base64,' + img.toJPEG(85).toString('base64'),
+    pxWidth: b.width, pxHeight: b.height, origin: { x: b.x, y: b.y },
+    hash(rect) {
+      const whole = hashOf(shot.image)
+      let crop = null
+      if (rect) {
+        const full = shot.image.getSize()
+        const x = Math.max(0, Math.round((rect.x - b.x - 40) * scale)), y = Math.max(0, Math.round((rect.y - b.y - 40) * scale))
+        const width = Math.min(full.width - x, Math.round((rect.w + 80) * scale)), height = Math.min(full.height - y, Math.round((rect.h + 80) * scale))
+        if (width > 4 && height > 4) crop = hashOf(shot.image.crop({ x, y, width, height }))
+      }
+      return { whole, crop }
+    },
+  }
+}
+
+function guideClear() { for (const o of overlays.values()) if (!o.isDestroyed()) toOverlay(o, { mode: 'guide-clear' }) }
+
+function getGuide() {
+  if (guide) return guide
+  const { GuideSession } = require('./src/guide/session')
+  const { createWalkthroughs } = require('./src/guide/walkthroughs')
+  const vision = require('./src/guide/vision')
+  const uia = require('./src/uia')
+  guide = new GuideSession({
+    log,
+    walkthroughs: createWalkthroughs({ file: path.join(app.getPath('userData'), 'guide-walkthroughs.json'), log }),
+    foreground: () => { const w = outsideWindow(); return w ? { hwnd: w.hwnd, title: hands.strip(w.title || ''), app: w.app || '' } : null },
+    capture: guideCapture,
+    controls: async (hwnd) => (await uia.list(hwnd, { max: 150 }))
+      .filter((c) => c.enabled !== false && !c.off && c.w > 0 && c.h > 0)
+      .map((c) => ({ id: c.i, name: c.name || '', type: c.type || '', automationId: c.id || '', rect: { x: c.x, y: c.y, w: c.w, h: c.h } })),
+    llm: (req) => vision.complete(req),
+    llmReady: () => vision.ready(),
+    ui: {
+      point({ rect, kicker, instruction, why, hint }) {
+        guideClear()
+        bubbleState({ mode: 'hidden' })
+        const a = screen.screenToDipPoint({ x: rect.x, y: rect.y })
+        const z = screen.screenToDipPoint({ x: rect.x + rect.w, y: rect.y + rect.h })
+        const d = screen.getDisplayNearestPoint({ x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 })
+        const o = overlayFor(d)
+        o.showInactive()
+        toOverlay(o, { mode: 'guide', x: a.x - d.bounds.x, y: a.y - d.bounds.y, w: Math.max(1, z.x - a.x), h: Math.max(1, z.y - a.y), kicker, instruction, why, hint, verified: !/ניחוש/.test(kicker) })
+        log('guide point', JSON.stringify(rect))
+      },
+      say(text, { error = false } = {}) { answer(text, { error }) },
+      clear: guideClear,
+      askKeep: (q) => confirm(q),
+    },
+  })
+  return guide
+}
+
+/** Spoken or typed while a guide runs: "הבא" moves on, "עצור" stops it. Null when the ask is something else. */
+function guideControl(text) {
+  if (!guide || !guide.active()) return null
+  if (/^(הבא|הלאה|תמשיך|המשך|דלג|next)$/i.test(text)) return guide.next() ? 'next' : 'busy'
+  if (/^(עצור|תעצור|די|מספיק|תפסיק|סטופ|stop)(\s+(את\s+)?ה?הדרכה)?$/i.test(text)) { guide.stop('asked'); return 'stopped' }
+  return null
+}
+
+function applyShareHiding() {
+  // "להסתיר את HELPER משיתוף מסך": the bubble, the guide's boxes and the avatar stay on this screen but not in a
+  // screen share or recording (Windows 10 2004+). HELPER's own screenshots then leave them out too.
+  const on = Boolean(store.settings().hideFromShare)
+  for (const w of [bubble, pill, avatarWin, ...overlays.values()]) if (w && !w.isDestroyed()) { try { w.setContentProtection(on) } catch { } }
+}
+
 // ---- confirm ------------------------------------------------------------------------------------
 
 function confirm(question) {
@@ -1099,6 +1210,7 @@ function startHotkeys() {
 
     if (k === K.Escape && first) {
       bubble.webContents.send('play', null)   // Esc also stops HELPER's voice
+      if (guide && (guide.state === 'pointing' || guide.state === 'reading')) { guide.stop('esc'); return bubbleState({ mode: 'hidden' }) }
       if (mode === 'listening') return stopListening(true)
       if (mode === 'dictating') return stopDictation(true)
       if (mode === 'pointing') { mode = 'idle'; clearMarks(); giveKeyboardBack(); for (const o of overlays.values()) { o.setIgnoreMouseEvents(true); o.setFocusable(false) } return bubbleState({ mode: 'hidden' }) }
@@ -1123,6 +1235,8 @@ function startHotkeys() {
         return stopListening(false)
       }
     }
+    // Ctrl+Alt+N: the guide's next step without clicking.
+    if (k === K.N && first && mod && alt && guide && guide.active()) { guide.next(); return }
     // Ctrl+Alt+P or Win+Alt+P: point.
     if (k === K.P && first && mod && alt) return startPointing()
 
@@ -1136,7 +1250,11 @@ function startHotkeys() {
     }
   })
 
-  uIOhook.on('mouseup', () => endAvatarDrag())
+  uIOhook.on('mouseup', (e) => {
+    endAvatarDrag()
+    // The guide moves on when the user clicks the control it boxed (physical px, like UI Automation's rects).
+    if (guide && guide.state === 'pointing' && e && e.button === 1) guide.onClick({ x: e.x, y: e.y })
+  })
 
   uIOhook.on('keyup', (e) => {
     const k = e.keycode
@@ -1197,6 +1315,12 @@ function trayMenu() {
       { label: 'לזוז לפי הקצב והעוצמה (בלי הקלטה)', type: 'checkbox', checked: s.avatarBeat, enabled: s.avatarEnabled && s.avatarSystemMusic, click: (i) => { store.saveSettings({ avatarBeat: i.checked }); applyAudioWatch(); refreshTray() } },
       { label: 'עיצוב', submenu: avatarDesignMenu(avatarDesign()) },
       { label: 'להחזיר לפינה', enabled: s.avatarEnabled, click: () => { store.saveSettings({ avatarPos: null }); if (avatarWin && !avatarWin.isDestroyed()) { const p = avatarHome(); avatarWin.setPosition(p.x, p.y) } } },
+    ] },
+    { label: 'הדרכה על המסך', submenu: [
+      { label: 'להדריך כשאומרים "תראה לי איך…"', type: 'checkbox', checked: Boolean(s.guideEnabled), click: (i) => { store.saveSettings({ guideEnabled: i.checked }); if (!i.checked && guide) guide.stop('off'); refreshTray() } },
+      { label: 'בזמן הדרכה: ללחוץ על המסומן · Ctrl+Alt+N לדלג · Esc לעצור', enabled: false },
+      { label: 'להסתיר את HELPER משיתוף מסך והקלטה', type: 'checkbox', checked: Boolean(s.hideFromShare), click: (i) => { store.saveSettings({ hideFromShare: i.checked }); applyShareHiding(); refreshTray() } },
+      { label: 'ההדרכות שזכרתי…', click: () => shell.openPath(path.join(app.getPath('userData'), 'guide-walkthroughs.json')) },
     ] },
     { label: 'הקראת הודעות וואטסאפ', submenu: waMenu() },
     { type: 'separator' },
@@ -1364,6 +1488,7 @@ app.whenReady().then(async () => {
 
   // The avatar, only when it was turned on (tray: "אווטאר על המסך"). Off by default.
   applyAvatar()
+  applyShareHiding()   // off by default (tray: "הדרכה על המסך")
 
   // Spoken WhatsApp messages, only when turned on. A locked PC says nothing, and nothing from before the unlock is
   // said after it (no backlog).

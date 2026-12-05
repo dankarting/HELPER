@@ -22,6 +22,20 @@
     position: absolute; top: 24px; left: 50%; transform: translateX(-50%); padding: 10px 18px; border-radius: 16px;
     background: rgba(17,19,26,0.94); color: #F2F3F7; font-size: 15px; border: 1px solid rgba(255,255,255,0.1);
   }
+  .gbox {
+    position: absolute; border: 3px solid #8B7CFF; border-radius: 10px; background: rgba(139,124,255,0.08);
+    box-shadow: 0 0 0 4px rgba(139,124,255,0.22), 0 0 26px rgba(139,124,255,0.65); animation: glow 1.4s ease-in-out infinite;
+  }
+  .gbox.guess { border-style: dashed; }
+  .gcard {
+    position: absolute; max-width: 360px; padding: 10px 14px; border-radius: 14px; direction: rtl;
+    background: rgba(17,19,26,0.95); color: #F2F3F7; border: 1px solid rgba(139,124,255,0.6); box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  .gcard .k { font-size: 12px; color: #B9B2FF; margin-bottom: 2px; }
+  .gcard .i { font-size: 16px; font-weight: 600; line-height: 1.35; }
+  .gcard .w { font-size: 13px; color: #C9CBD6; margin-top: 4px; }
+  .gcard .h { font-size: 12px; color: #8E91A3; margin-top: 6px; }
+  @keyframes glow { 0%, 100% { box-shadow: 0 0 0 4px rgba(139,124,255,0.22), 0 0 18px rgba(139,124,255,0.5); } 50% { box-shadow: 0 0 0 7px rgba(139,124,255,0.12), 0 0 32px rgba(139,124,255,0.8); } }
   @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 </style>
 </head>

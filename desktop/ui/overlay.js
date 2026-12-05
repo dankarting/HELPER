@@ -10,6 +10,34 @@ function clear() {
 
 helper.on('overlay', (o) => {
   if (o.mode === 'clear') return clear()
+  if (o.mode === 'guide-clear') return document.querySelectorAll('.gbox, .gcard').forEach((e) => e.remove())
+  if (o.mode === 'guide') {
+    // The guide: a box around the one control to press, and a card saying what and why. Nothing is clicked here.
+    document.querySelectorAll('.gbox, .gcard').forEach((e) => e.remove())
+    const pad = 6
+    const b = document.createElement('div')
+    b.className = 'gbox' + (o.verified ? '' : ' guess')
+    b.style.left = (o.x - pad) + 'px'; b.style.top = (o.y - pad) + 'px'
+    b.style.width = (o.w + 2 * pad) + 'px'; b.style.height = (o.h + 2 * pad) + 'px'
+    document.body.appendChild(b)
+    const c = document.createElement('div')
+    c.className = 'gcard'
+    for (const [cls, t] of [['k', o.kicker], ['i', o.instruction], ['w', o.why], ['h', o.hint]]) {
+      if (!t) continue
+      const d = document.createElement('div')
+      d.className = cls
+      d.textContent = t
+      c.appendChild(d)
+    }
+    document.body.appendChild(c)
+    // Below the box when there is room, else above it; kept inside the screen.
+    const cw = c.offsetWidth, ch = c.offsetHeight, W = window.innerWidth, H = window.innerHeight
+    let top = o.y + o.h + pad + 12
+    if (top + ch > H - 8) top = Math.max(8, o.y - pad - 12 - ch)
+    let left = Math.min(Math.max(8, o.x + o.w / 2 - cw / 2), W - cw - 8)
+    c.style.left = left + 'px'; c.style.top = top + 'px'
+    return
+  }
   if (o.mode === 'ring') {
     document.querySelectorAll('.ring, .label').forEach((e) => e.remove())
     const r = document.createElement('div')
