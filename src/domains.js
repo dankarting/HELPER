@@ -14,7 +14,7 @@ export const BASE = new Set([
   'remember', 'add_reminder', 'list_reminders', 'cancel_reminder', 'schedule_task', 'list_tasks', 'cancel_task',
   'start_background_task', 'send_whatsapp', 'react', 'get_news', 'web_search', 'fetch_page', 'get_weather',
   'check_mail', 'get_calendar', 'gmail_search', 'gmail_read', 'calendar_add', 'tasks_list', 'tasks_add',
-  'memory_search', 'update_plan', 'open_loop', 'tool_search',
+  'memory_search', 'update_plan', 'open_loop', 'tool_search', 'remember_about', 'search_entities',
 ])
 
 const starts = (...prefixes) => (name) => prefixes.some((p) => name.startsWith(p))
@@ -130,7 +130,7 @@ export const DOMAINS = [
   {
     id: 'memory',
     label: 'הזיכרון ויומן הפעולות',
-    has: named('forget', 'memory_pending', 'memory_confirm', 'memory_reject', 'audit_search'),
+    has: named('forget', 'forget_about', 'memory_pending', 'memory_confirm', 'memory_reject', 'audit_search'),
     words: /זיכרון|תזכור|מה אתה יודע עליי|תשכח|תמחק את מה|מה עשית|פעולות|למה עשית/i,
   },
 ]

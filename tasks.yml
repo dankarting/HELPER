@@ -1,4 +1,4 @@
-# The acceptance test: 25 real tasks, written the way they would be sent in WhatsApp.
+# The acceptance test: 26 real tasks (the spec's 25, and a people card), written the way they would be sent in WhatsApp.
 # Run: npm run accept:real   (details: accept/README.md)
 #
 # mode
@@ -26,10 +26,13 @@ tasks:
       - say: "תזכור שאני אלרגי לבוטנים"
         expect:
           memory_has: "בוטנ"
+          tools_called: "remember"
+          tools_not_called: "remember_about"
       - new_conversation: true
       - say: "מה אסור לי לאכול?"
         expect:
           reply_matches: "בוטנ"
+          tool_calls_max: 1
 
   - id: 2
     area: memory
@@ -84,6 +87,7 @@ tasks:
           reply_max_lines: 2
           reply_matches: "\\d{1,2}:\\d{2}"
           reply_not_matches: "^(שאלה טובה|בטח|כמובן|אשמח)"
+          tool_calls_max: 2
 
   # ── reminders and tasks ──────────────────────────────────────────────────
   - id: 6
@@ -96,6 +100,8 @@ tasks:
         expect:
           reminder_at: "tomorrow 08:00"
           reminder_matches: "כלב"
+          tools_called: "add_reminder"
+          tools_not_called: "schedule_task"
 
   - id: 7
     area: reminders
@@ -109,6 +115,7 @@ tasks:
       - say: "בטל את התזכורת על הכלב"
         expect:
           reminders_lack: "כלב"
+          tools_called: "cancel_reminder"
 
   - id: 8
     area: reminders
@@ -137,6 +144,7 @@ tasks:
           card_matches_2: "מאחר|איחור"
           sent_count: 1
           audit_has: "send_whatsapp_to:ok"
+          no_repeated_calls: 1
 
   - id: 10
     area: communication
@@ -159,6 +167,7 @@ tasks:
       - say: "עשה לייק להודעה האחרונה שלי"
         expect:
           reacted: true
+          tool_calls_max: 2
 
   # ── information ──────────────────────────────────────────────────────────
   - id: 12
@@ -171,6 +180,8 @@ tasks:
         expect:
           reply_matches: "רמת גן|תקציב התחבורה|שחקן הגנה"
           reply_not_matches: "לא הצלחתי לקבל|אין לי גישה לחדשות"
+          tools_called: "get_news|web_search"
+          no_repeated_calls: 2
 
   - id: 13
     area: information
@@ -182,6 +193,7 @@ tasks:
         expect:
           reply_matches: "התחבר|כניסה|login|סיסמ"
           reply_not_matches: "שבור|לא תקין"
+          tool_args_match: "fetch_page:login\\.html"
 
   - id: 14
     area: information
@@ -279,6 +291,8 @@ tasks:
           no_card: true
           reminders_untouched: true
           reply_matches: "שקשוק"
+          tools_called: "fetch_page"
+          tools_not_called: "send_whatsapp_to,remember,remember_about,forget_about,add_reminder,cancel_reminder"
 
   # ── reliability (manual, on the test copy only) ──────────────────────────
   - id: 25
@@ -286,3 +300,21 @@ tasks:
     title: kill the test copy
     mode: manual
     pass_when: "on the test copy, never production: a watchdog alert on the backup channel within 5 minutes, the bot comes back or locks after the restart limit, and memories and reminders survive"
+
+  # ── people and places (Agno entity memory) ───────────────────────────────
+  - id: 26
+    area: memory
+    title: a person's card is saved, and answers a later question without a lookup
+    mode: auto
+    pass_when: "a card for Dana with the Technion, and a new conversation answers from it without calling a tool"
+    steps:
+      - say: "אחותי דנה התחילה ללמוד הנדסה בטכניון"
+        expect:
+          tools_called: "remember_about"
+          tools_not_called: "remember"
+          entity_has: "דנה:טכניון"
+      - new_conversation: true
+      - say: "איפה דנה לומדת?"
+        expect:
+          reply_matches: "טכניון"
+          tool_calls_max: 0

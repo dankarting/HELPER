@@ -8,6 +8,7 @@ const defaults = {
   owner: null, // { jid, jids, self, selfChat }
   manualPair: false, // set by /unpair: wait for a pairing code instead of pairing with the self-chat
   memory: [], // { id, fact }
+  entities: [], // { id, name, type, role, aliases, facts, links }: people, places and things in his life (src/entities.js)
   reminders: [], // { id, text, at, repeat }
   tasks: [], // { id, instruction, at, repeat }: scheduled runs of the agent itself
   watchers: [], // { id, name, url, instruction, intervalMin, lastValue, lastRun }

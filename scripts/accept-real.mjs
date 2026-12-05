@@ -240,6 +240,7 @@ async function child(id, live) {
     world.cards = []
     confirmAnswer = step.confirm === 'approve'
     const pendingBefore = (state.memoryCandidates || []).length
+    const stepStart = new Date().toISOString()
     let reply = ''
     try {
       const ac = new AbortController()
@@ -256,8 +257,10 @@ async function child(id, live) {
     world.state = state
     world.before = before
     world.audit = searchAudit({ limit: 500 })
+    // searchAudit gives the newest first: reversed, this step's calls in the order they ran.
+    world.calls = world.audit.filter((a) => a.t >= stepStart).reverse()
     for (const f of runChecks(step.expect, world)) failures.push(`step ${n + 1}: ${f}`)
-    steps.push({ say: mask(step.say, 120), reply: mask(reply), cards: world.cards.map((c) => mask(c, 160)) })
+    steps.push({ say: mask(step.say, 120), reply: mask(reply), cards: world.cards.map((c) => mask(c, 160)), tools: world.calls.map((c) => c.tool) })
   }
 
   const result = {

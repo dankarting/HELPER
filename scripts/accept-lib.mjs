@@ -136,7 +136,8 @@ export function mask(text, max = 280) {
 // Each takes (expected, world) and returns true, or a short reason it failed. The world is what the step left:
 // world.reply (last answer), world.cards (approval questions in this step), world.sent (messages to synthetic
 // recipients so far), world.reacted, world.jobs (background tasks started), world.state (Helper's store),
-// world.audit (audit records), world.before (the store as it was when the task started).
+// world.audit (audit records), world.calls (audit records of this step only, oldest first), world.before (the store
+// as it was when the task started).
 const re = (v) => new RegExp(v, 'iu')
 const lineCount = (s) => String(s || '').trim().split('\n').filter((x) => x.trim()).length
 export const checkName = (key) => key.replace(/_\d+$/, '')
@@ -152,6 +153,14 @@ export function wantedTime(spec, now = new Date()) {
   if (m[1] === 'tomorrow') day.setDate(day.getDate() + 1)
   return { ...localParts(day), h: Number(m[2]), mi: Number(m[3]) }
 }
+
+// Tool-call checks (from Agno's reliability evals): not only "was the answer right" but "did it get there the right
+// way". They read w.calls, the audit records of this step only, oldest first. A name can be "a|b" (either counts).
+const callsOf = (w) => w.calls || []
+const names = (v) => String(v).split(',').map((s) => s.trim()).filter(Boolean)
+const calledAny = (w, alt) => callsOf(w).some((c) => alt.split('|').includes(c.tool))
+const firstIndex = (w, alt) => callsOf(w).findIndex((c) => alt.split('|').includes(c.tool))
+const callList = (w) => callsOf(w).map((c) => c.tool).join(', ') || 'none'
 
 const watchingCount = (w) => (w.state.tasks?.length || 0) + (w.state.watchers?.length || 0) + w.jobs.filter((j) => !j.cancelled).length
 
@@ -182,6 +191,42 @@ export const CHECKS = {
   sent_count: (v, w) => w.sent.length === v || `${w.sent.length} message(s) sent in his name, expected ${v}`,
   reacted: (v, w) => w.reacted.length > 0 === Boolean(v) || (v ? 'no reaction was put on the message' : 'a reaction was put on the message'),
   watching: (v, w) => (watchingCount(w) > 0) === Boolean(v) || (v ? 'no scheduled task, watch or background task was created' : `${watchingCount(w)} scheduled task(s) or watch(es) are still active`),
+  tools_called: (v, w) => {
+    const missing = names(v).filter((alt) => !calledAny(w, alt))
+    return !missing.length || `expected a call to ${missing.join(', ')} in this step (called: ${callList(w)})`
+  },
+  tools_not_called: (v, w) => {
+    const hit = names(v).filter((alt) => calledAny(w, alt))
+    return !hit.length || `${hit.join(', ')} was called in this step, and should not have been`
+  },
+  tool_calls_max: (v, w) => callsOf(w).length <= Number(v) || `${callsOf(w).length} tool calls in this step, more than ${v} (called: ${callList(w)})`,
+  tool_order: (v, w) => {
+    const [a, b] = String(v).split('>').map((s) => s.trim())
+    const ia = firstIndex(w, a)
+    const ib = firstIndex(w, b)
+    if (ia < 0 || ib < 0) return `expected both ${a} and ${b} in this step (called: ${callList(w)})`
+    return ia < ib || `${b} was called before ${a}`
+  },
+  tool_args_match: (v, w) => {
+    const i = String(v).indexOf(':')
+    const [tool, pattern] = [String(v).slice(0, i), String(v).slice(i + 1)]
+    return callsOf(w).some((c) => tool.split('|').includes(c.tool) && re(pattern).test(JSON.stringify(c.args ?? {}))) || `no call to ${tool} with arguments matching /${pattern}/`
+  },
+  no_repeated_calls: (v, w) => {
+    const seen = new Map()
+    for (const c of callsOf(w)) {
+      const key = `${c.tool}:${JSON.stringify(c.args ?? {})}`
+      seen.set(key, (seen.get(key) || 0) + 1)
+    }
+    const worst = [...seen.entries()].find(([, n]) => n > Number(v || 2))
+    return !worst || `${worst[0].split(':')[0]} ran ${worst[1]} times with the same arguments`
+  },
+  entity_has: (v, w) => {
+    const [name, fact = ''] = String(v).split(':')
+    const card = (w.state.entities || []).find((e) => [e.name, ...(e.aliases || [])].some((n) => re(name).test(n)))
+    if (!card) return `no card for /${name}/`
+    return !fact || [card.role, ...card.facts.map((f) => f.text), ...card.links.map((l) => l.rel)].some((t) => re(fact).test(t || '')) || `the card of ${card.name} has nothing matching /${fact}/`
+  },
   audit_has: (v, w) => {
     const [tool, outcome] = String(v).split(':')
     const hit = w.audit.some((a) => a.tool === tool && (!outcome || (outcome === 'ok' ? a.ok : outcome === 'failed' ? !a.ok : a.approval === outcome)))
@@ -255,7 +300,7 @@ export const AUTO_TOOLS = new Set([
   'start_background_task', 'send_whatsapp', 'send_whatsapp_to', 'react', 'voice_mode', 'get_news', 'web_search', 'fetch_page',
   'add_watcher', 'list_watchers', 'remove_watcher', 'get_weather', 'get_jewish_calendar', 'get_currency_rate',
   'memory_search', 'memory_pending', 'memory_confirm', 'memory_reject', 'skill_search', 'audit_search', 'update_plan',
-  'open_loop', 'tool_search',
+  'open_loop', 'tool_search', 'remember_about', 'search_entities', 'forget_about',
 ])
 // Live runs may also browse and compare, still stopping at every approval card.
 export const LIVE_EXTRA_TOOLS = new Set(['run_errand', 'compare_prices', 'find_flights', 'flight_details', 'israel_transit', 'track_package'])

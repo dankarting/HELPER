@@ -25,6 +25,7 @@ import { obscuraInstalled, surveyPrices } from './obscura.js'
 import { extendedTools, categories, searchTools, setCoreNameCheck } from './toolkit/registry.js'
 import { addFact, removeFact, CATEGORIES } from './memory.js'
 import { memoryTools } from './memory-tools.js'
+import { entityTools } from './entities.js'
 import { skillTools, builderTools } from './learning-tools.js'
 import { auditTools } from './audit.js'
 import { askGemini, geminiApiEnabled } from './gemini-api.js'
@@ -747,7 +748,7 @@ tools.push(...flightTools)
 // Hotels and vacation rentals with real prices and a picture (src/stays.js). YouTube search by API (src/youtube.js).
 tools.push(...stayTools, ...youtubeTools)
 tools.push(...pcTools)
-tools.push(...memoryTools, ...skillTools, ...builderTools, ...auditTools)
+tools.push(...memoryTools, ...entityTools, ...skillTools, ...builderTools, ...auditTools)
 setCoreNameCheck(() => tools.map((t) => t.name))
 tools.push(...phoneTools)
 // Every TV tool that does something on the TV goes through the TV's lock; the two that only read do not.
@@ -804,6 +805,9 @@ const BRIEF = {
   open_loop: 'Notebook of what he left open. add (no need to ask) when he will deal with it later, waits for someone, or a task stays half done, with follow_up_when; close once settled; list.',
   update_plan: 'Plan for a goal of several stages: goal, steps with status (pending/doing/done/skipped/blocked), done_when. Call before acting and again as steps change, with the whole list. Not for a simple question.',
   remember: 'Save a lasting fact about the user.',
+  remember_about: 'Save what he tells about a person, place, org, project or pet in his life (not about himself: remember). One card each: name, role (his relation), aliases, short facts, links to other cards. No need to ask.',
+  search_entities: 'Search the cards of people, places and things he told you about, by name, relation ("my sister") or topic.',
+  forget_about: 'Delete one fact from a card, or the whole card when fact is empty. Only when he asked to forget.',
   forget: 'Delete a remembered fact by id.',
   add_reminder: 'Send the user a fixed text at a set time.',
   list_reminders: 'List reminders.',

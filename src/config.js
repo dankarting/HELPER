@@ -244,6 +244,20 @@ const build = () => ({
   // answer. The plan stays to itself by default: a card before the answer splits one reply into two messages.
   // AGENT_SHOW_PLAN=on sends it once in the chat.
   // AGENT_MAX_STEPS: how many model steps a turn with a plan may take (one without a plan keeps the short limit).
+  // The loop guard (src/loop-guard.js): stops a turn repeating calls that cannot bring anything new. On by default.
+  loopGuard: {
+    on: env('LOOP_GUARD', 'on') !== 'off',
+    toolMax: Math.max(3, Math.min(30, Number(env('LOOP_TOOL_MAX')) || 8)),
+    stopAfter: Math.max(1, Math.min(10, Number(env('LOOP_STOP_AFTER')) || 2)),
+  },
+  // Long tool results (src/tool-compress.js). 'auto': a cheap model (LLM_CHEAP_MODEL) shortens them, keeping numbers,
+  // dates, names and links; with no cheap model, only the free line-picking clip. 'off': the old hard cut.
+  toolCompress: {
+    mode: ['off', 'auto', 'on'].includes(env('TOOL_COMPRESS', 'auto').toLowerCase()) ? env('TOOL_COMPRESS', 'auto').toLowerCase() : 'auto',
+    waitMs: Math.max(0, Math.min(20000, Number(env('TOOL_COMPRESS_WAIT_MS')) || 6000)),
+  },
+  // People, places and things he talks about (src/entities.js). ENTITIES=off removes the tools and the prompt block.
+  entities: env('ENTITIES', 'on') !== 'off',
   agent: {
     showPlan: ['on', '1', 'true', 'yes'].includes(env('AGENT_SHOW_PLAN').toLowerCase()),
     maxSteps: Number(env('AGENT_MAX_STEPS')) > 0 ? Math.max(6, Math.min(40, Number(env('AGENT_MAX_STEPS')))) : 0,
