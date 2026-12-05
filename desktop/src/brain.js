@@ -109,6 +109,7 @@ function context(extra) {
   if (extra.screens) lines.push(`מסכים: ${extra.screens}`)
   if (extra.opened) lines.push('מה ש-HELPER פתח בחצי השעה האחרונה (אם הוא אומר "תסגור מה שפתחת", זה מה שהוא מתכוון): ' + extra.opened)
   if (extra.windows) lines.push('החלונות הפתוחים (id, אפליקציה, מסך, כותרת):\n' + extra.windows)
+  if (extra.controls) lines.push(extra.controls)
   return lines.join('\n')
 }
 

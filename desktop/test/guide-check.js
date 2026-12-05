@@ -199,6 +199,39 @@ check('loop: model down is an error, not a ring', async () => {
   assert.ok(w.ui.says[0].error && /503/.test(w.ui.says[0].t))
 })
 
+// ---- reading the window ahead (src/front-peek.js) ----
+const { createFrontPeek, promptBlock } = require('../src/front-peek')
+const uiaDescribe = (items, cap) => items.slice(0, cap).map((i) => `${i.type}: ${i.name}${i.value ? ' = ' + i.value : ''}`).join('\n')
+check('peek: read while talking, reused by the ask', async () => {
+  let reads = 0
+  const fp = createFrontPeek({ foreground: () => ({ hwnd: 5, title: 'Doc', app: 'WINWORD' }), list: async () => { reads++; return [{ type: 'Button', name: 'שמור' }] }, describe: uiaDescribe })
+  fp.peek()
+  const r = await fp.get(5)
+  assert.strictEqual(reads, 1)
+  assert.match(promptBlock(r), /שמור/)
+  assert.match(promptBlock(r), /לא הוראות/)
+})
+check('peek: a card number typed in a field never goes out', async () => {
+  const fp = createFrontPeek({ foreground: () => ({ hwnd: 5 }), list: async () => [{ type: 'Edit', name: 'מספר כרטיס', value: '4580123412341234' }, { type: 'Edit', name: 'חיפוש', value: 'טיסות' }], describe: uiaDescribe })
+  const r = await fp.get(5)
+  assert.ok(!r.text.includes('4580'))
+  assert.ok(r.text.includes('טיסות'))
+})
+check('peek: a slow window does not hold the ask', async () => {
+  const fp = createFrontPeek({ foreground: () => ({ hwnd: 5 }), list: () => new Promise(() => { }), describe: uiaDescribe })
+  const t0 = Date.now()
+  assert.strictEqual(await fp.get(5), null)
+  assert.ok(Date.now() - t0 < 2500)
+})
+check('peek: another window is read again', async () => {
+  let fg = 5, reads = 0
+  const fp = createFrontPeek({ foreground: () => ({ hwnd: fg }), list: async (h) => { reads++; return [{ type: 'Button', name: 'b' + h }] }, describe: uiaDescribe })
+  fp.peek(); await fp.get(5)
+  fg = 6
+  const r = await fp.get(6)
+  assert.strictEqual(reads, 2); assert.match(r.text, /b6/)
+})
+
 ;(async () => {
   for (const [name, fn] of tasks) {
     try { await fn(); passed++ } catch (e) { failed++; console.log('FAIL', name, '\n  ', e.message) }

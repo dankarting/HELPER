@@ -585,6 +585,7 @@ function startListening() {
   liveText = ''
   voiceAsk = true
   log('listening')
+  peekFront()   // the window in front is read while the user talks
   bubbleState({ mode: 'listening', mark: Boolean(mark) })
   bubble.webContents.send('record', { action: 'start', purpose: 'ask', mic: store.settings().micName })
 }
@@ -648,6 +649,8 @@ function giveKeyboardBack() {
 }
 
 function startTyping() {
+  noteOutside()
+  peekFront()
   mode = 'typing'
   voiceAsk = false
   bubbleState({ mode: 'typing', mark: Boolean(mark) })
@@ -895,8 +898,11 @@ async function handleAsk(raw, { voice = false } = {}) {
     extra.mark = mark
     extra.screenshot = { path: mark.shot, note: 'צילום של כל המסך שבו הוא סימן' }
   } else if (SCREEN_WORDS.test(text)) {
-    const shot = await screenshot(null)
+    // The picture and the window's controls by name together: the controls were read while the user talked.
+    const front = outsideWindow()
+    const [shot, peeked] = await Promise.all([screenshot(null), store.settings().screenPeek && front ? getFrontPeek().get(front.hwnd) : null])
     if (shot) extra.screenshot = { path: shot.path, note: `מסך ${shot.index + 1}, ${shot.display.bounds.width}x${shot.display.bounds.height}; נקודה (px,py) בתמונה היא (${shot.display.bounds.x}+px, ${shot.display.bounds.y}+py) במסך` }
+    if (peeked) extra.controls = require('./src/front-peek').promptBlock(peeked)
   }
   const usedMark = Boolean(mark)
   mark = null
@@ -1062,6 +1068,18 @@ function outsideWindow() {
   const h = returnTo || lastOutside
   return h ? win32.windows().find((w) => win32.handleId(w.hwnd) === win32.handleId(h)) || null : null
 }
+
+let frontPeek = null
+function getFrontPeek() {
+  if (frontPeek) return frontPeek
+  const uia = require('./src/uia')
+  frontPeek = require('./src/front-peek').createFrontPeek({
+    foreground: outsideWindow, list: (h) => uia.list(h, { max: 150 }), describe: uia.describe, idOf: (h) => win32.handleId(h), log,
+  })
+  return frontPeek
+}
+/** Reads the window in front ahead of the ask (src/front-peek.js). Tray: "להבין את החלון מראש". */
+function peekFront() { if (store.settings().screenPeek) { try { getFrontPeek().peek() } catch (e) { log('peek', e.message) } } }
 
 async function guideCapture() {
   const shot = await screenshot(null)
@@ -1319,6 +1337,7 @@ function trayMenu() {
     { label: 'הדרכה על המסך', submenu: [
       { label: 'להדריך כשאומרים "תראה לי איך…"', type: 'checkbox', checked: Boolean(s.guideEnabled), click: (i) => { store.saveSettings({ guideEnabled: i.checked }); if (!i.checked && guide) guide.stop('off'); refreshTray() } },
       { label: 'בזמן הדרכה: ללחוץ על המסומן · Ctrl+Alt+N לדלג · Esc לעצור', enabled: false },
+      { label: 'להבין את החלון שבחזית מראש (שאלות על המסך מהירות יותר)', type: 'checkbox', checked: Boolean(s.screenPeek), click: (i) => { store.saveSettings({ screenPeek: i.checked }); if (!i.checked && frontPeek) frontPeek.forget(); refreshTray() } },
       { label: 'להסתיר את HELPER משיתוף מסך והקלטה', type: 'checkbox', checked: Boolean(s.hideFromShare), click: (i) => { store.saveSettings({ hideFromShare: i.checked }); applyShareHiding(); refreshTray() } },
       { label: 'ההדרכות שזכרתי…', click: () => shell.openPath(path.join(app.getPath('userData'), 'guide-walkthroughs.json')) },
     ] },

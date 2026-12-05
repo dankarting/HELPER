@@ -394,6 +394,7 @@ function systemPrompt(extra = {}) {
     `זמן נוכחי: ${timeStr}.`,
     extra.foreground ? `חלון פעיל כרגע: ${extra.foreground}` : '',
     extra.windows ? `חלונות פתוחים:\n${extra.windows}` : '',
+    extra.controls || '',
     memLines,
   ].filter(Boolean).join('\n\n')
 }
@@ -405,6 +406,19 @@ function systemPrompt(extra = {}) {
  * @param {function} onEvent ({ type: 'tool'|'text', name, input, text })
  * @returns {Promise<{ ok: boolean, text: string }>}
  */
+/**
+ * The screenshot as a JPEG at its full size: the same pixels and coordinates, a fraction of a 4K PNG's bytes, so the
+ * upload stops being the slow part of a question about the screen. Outside Electron (tests) the PNG goes as is.
+ */
+function screenshotUrl(file) {
+  try {
+    const { nativeImage } = require('electron')
+    const img = nativeImage && nativeImage.createFromPath ? nativeImage.createFromPath(file) : null
+    if (img && !img.isEmpty()) return 'data:image/jpeg;base64,' + img.toJPEG(82).toString('base64')
+  } catch { }
+  return 'data:image/png;base64,' + fs.readFileSync(file).toString('base64')
+}
+
 async function ask(prompt, extra = {}, onEvent = () => {}) {
   const apiKey = config.llmApiKey
   if (!apiKey) {
@@ -422,11 +436,9 @@ async function ask(prompt, extra = {}, onEvent = () => {}) {
   let userContent = prompt
   if (extra.screenshot && extra.screenshot.path) {
     try {
-      const imgBuffer = fs.readFileSync(extra.screenshot.path)
-      const b64 = imgBuffer.toString('base64')
       userContent = [
         { type: 'text', text: prompt + '\n[מצורף צילום מסך נוכחי של מה שהמשתמש רואה]' },
-        { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } }
+        { type: 'image_url', image_url: { url: screenshotUrl(extra.screenshot.path) } }
       ]
     } catch {}
   }

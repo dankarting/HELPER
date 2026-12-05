@@ -23,6 +23,9 @@ const DEFAULTS = {
   // until turned on in the tray. hideFromShare keeps HELPER's windows out of screen shares and recordings.
   guideEnabled: false,
   hideFromShare: false,
+  // Read the window in front (its controls by name) while the user talks, so a question about the screen arrives
+  // already understood (src/front-peek.js). Only sent with asks that already carry a screenshot.
+  screenPeek: true,
   avatarPos: null,             // {x, y} where it was dragged to; null: the bottom corner of the main screen
   avatarDesign: 'orb',         // the look: orb | chip | figure (tray: "אווטאר על המסך" → "עיצוב")
   // Events from HELPER on the cloud (a message went out, a task, an urgent alert): types only, never content.
