@@ -90,6 +90,14 @@ const build = () => ({
     primary: { baseUrl: env('LLM_PRIMARY_BASE_URL').replace(/\/+$/, ''), apiKey: env('LLM_PRIMARY_API_KEY'), model: env('LLM_PRIMARY_MODEL'), live: env('LLM_PRIMARY_LIVE') !== 'false' },
     // Light mode: for providers with a small tokens-per-minute budget (free tiers). Short persona, short history, short tool results.
     light: env('LLM_LIGHT') === 'true',
+    // Smart mode: conversation turns think with LLM_STRONG_MODEL (e.g. Sonnet) and fall back to LLM_MODEL when it is
+    // busy or failing. LLM_MODEL stays the fast model for live phone calls (unless LLM_SMART_LIVE=true) and
+    // LLM_CHEAP_MODEL (or LLM_MODEL) does background work. LLM_SMART=off = the old behaviour, LLM_MODEL for everything.
+    smart: env('LLM_SMART', 'on') !== 'off',
+    smartLive: env('LLM_SMART_LIVE') === 'true',
+    // Anthropic models (direct or via OpenRouter) keep the fixed part of the instructions and the tools in the
+    // provider's prompt cache, so each step of a turn starts faster and costs less. LLM_PROMPT_CACHE=off disables it.
+    promptCache: env('LLM_PROMPT_CACHE', 'on') !== 'off',
   },
   botName: env('BOT_NAME', 'Helper'),
   briefTime: env('DAILY_BRIEF_TIME'),

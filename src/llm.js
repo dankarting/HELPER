@@ -23,11 +23,18 @@ const sleep = (ms, signal) =>
     signal?.addEventListener('abort', () => (clearTimeout(timer), reject(new Aborted())), { once: true })
   })
 
-// The model for conversation turns: the one pinned with /model, else the default.
+// The model for conversation turns: the one pinned with /model, else the primary provider, else the strong model
+// (smart mode), else the default.
 const primaryOn = () => Boolean(config.llm.primary.apiKey && config.llm.primary.baseUrl && config.llm.primary.model)
-export const chatModel = () => state.modelOverride || (primaryOn() ? config.llm.primary.model : config.llm.model)
-// The model for one agent turn: live phone calls can stay on LLM_MODEL (LLM_PRIMARY_LIVE=false) for a faster answer.
-export const turnModel = (ctx) => (ctx?.source === 'live' && !state.modelOverride && !config.llm.primary.live ? config.llm.model : chatModel())
+const smartOn = () => Boolean(config.llm.smart && config.llm.strongModel)
+export const chatModel = () => state.modelOverride || (primaryOn() ? config.llm.primary.model : smartOn() ? config.llm.strongModel : config.llm.model)
+// The model for one agent turn: live phone calls stay on LLM_MODEL for a faster answer when the primary provider
+// says so (LLM_PRIMARY_LIVE=false), or in smart mode unless LLM_SMART_LIVE=true.
+export const turnModel = (ctx) => {
+  if (ctx?.source !== 'live' || state.modelOverride) return chatModel()
+  if (primaryOn()) return config.llm.primary.live ? config.llm.primary.model : config.llm.model
+  return smartOn() && config.llm.smartLive ? config.llm.strongModel : config.llm.model
+}
 
 // Until when each model is out of its per-minute budget, as the provider last reported it.
 const limitedUntil = new Map()
@@ -52,7 +59,30 @@ function lineup(preferred) {
 const providerOf = (model) =>
   primaryOn() && model === config.llm.primary.model ? config.llm.primary : config.llm.backup.apiKey && model === config.llm.backup.model ? config.llm.backup : config.llm
 
+// Put between the fixed part of a system prompt (character, rules, tool manual) and the part that changes every
+// turn (time, memory, plan). For Anthropic models the fixed part, with the tools before it, is marked for the
+// provider's prompt cache: the steps of a turn, and the next turns, reread it from cache, faster and cheaper.
+// Every other model just sees a blank line.
+export const CACHE_BREAK = '\n\n<<fixed-end>>\n\n'
+export const cachesPrompts = (model) => config.llm.promptCache && /(^|\/)(anthropic|claude)|claude-/i.test(String(model || ''))
+
+export function withPromptCache(messages, model) {
+  return messages.map((m, i) => {
+    if (i !== 0 || m.role !== 'system' || typeof m.content !== 'string') return m
+    if (!m.content.includes(CACHE_BREAK) && !cachesPrompts(model)) return m
+    const at = m.content.indexOf(CACHE_BREAK)
+    const fixed = at < 0 ? m.content : m.content.slice(0, at)
+    const rest = at < 0 ? '' : m.content.slice(at + CACHE_BREAK.length).split(CACHE_BREAK).join('\n\n')
+    if (!cachesPrompts(model)) return { ...m, content: rest ? `${fixed}\n\n${rest}` : fixed }
+    const parts = [{ type: 'text', text: fixed, cache_control: { type: 'ephemeral' } }]
+    if (rest.trim()) parts.push({ type: 'text', text: rest })
+    return { ...m, content: parts }
+  })
+}
+
 async function request(body, signal) {
+  // body is always a fresh object per call (llm() spreads it; llmOnce builds it), so replacing its list is safe.
+  if (Array.isArray(body.messages)) body.messages = withPromptCache(body.messages, body.model)
   const provider = providerOf(body.model)
   const res = await fetch(provider.baseUrl + '/chat/completions', {
     method: 'POST',

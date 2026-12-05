@@ -8,7 +8,7 @@ const VOICE_FILE = path.join(ROOT, 'persona.voice.md')
 import { calendarOn } from './calendar.js'
 import { googleAccounts, googleEnabled } from './google.js'
 import { state, save, newId } from './store.js'
-import { llm, ask, LONG_PATIENCE, Aborted, chatModel, turnModel } from './llm.js'
+import { llm, ask, LONG_PATIENCE, Aborted, chatModel, turnModel, CACHE_BREAK } from './llm.js'
 import { polish, humanError } from './style.js'
 import { recordTurn } from './metrics.js'
 import { activeTools, allTools, toolDefs, domainIsOn } from './tools.js'
@@ -51,9 +51,9 @@ const MAX_STEPS = config.llm.light ? 6 : 12
 // A turn working through a plan gets more room: the plan, not the step count, says when it is finished.
 const GOAL_STEPS = () => config.agent.maxSteps || (config.llm.light ? 10 : 24)
 
-// Sections of persona.md that only matter for some turns. 5-9 are about messaging him first (what is worth a
+// Sections of persona.md that only matter for some turns. 4-9 are about messaging him first (what is worth a
 // notice, quiet hours, the shape of a notice): a turn he started does not need them. 15 and 16 belong to their area.
-const PERSONA_ONLY = { 5: 'outbound', 6: 'outbound', 7: 'outbound', 8: 'outbound', 9: 'outbound', 15: 'groups', 16: 'school' }
+const PERSONA_ONLY = { 4: 'outbound', 5: 'outbound', 6: 'outbound', 7: 'outbound', 8: 'outbound', 9: 'outbound', 15: 'groups', 16: 'school' }
 
 // Read on every turn, so editing persona.md changes the assistant's voice without a restart.
 // `domains` (src/domains.js) and `outbound` (Helper writing first: a scheduled task or a background job) pick the
@@ -136,9 +136,6 @@ function lightPrompt(now, memory, learning = '', agent = '', domains, outbound =
   // A domain's lines go in only when this message is about it (no `domains` = all, as before routing).
   const on = (id) => !domains || domains.has(id)
   return `You are ${config.botName}, one user's personal assistant in WhatsApp${process.platform === 'win32' ? ', running on his computer' : config.pcBridge.secret ? '. You run in the cloud; computer actions go through the home bridge to his Windows PC' : ', running on a server'}.
-Now: ${now.toLocaleString('en-GB', { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${process.env.TZ}).
-Coming days: ${comingDays(now)}.
-
 ${persona(domains, outbound)}
 
 Format: reply in the user's language (Hebrew by default), short like a WhatsApp message.
@@ -166,9 +163,11 @@ ${on('pc') && pcEnabled() ? `- Windows control: pc_media, pc_screenshot, play_sp
 ${on('home') ? `- Smart Home: google_home_devices, google_home_control (Google Home lights, speakers, devices via connected browser). ${config.googleHome.cloud ? 'If it says Google Home is not signed in, tell him to open the Google Home page on the settings site. Never ask for the password in chat. ' : ''}` : ''}
 ${on('phone') ? phoneRoutePrompt(true) : ''}${on('tv') ? tvPrompt() : ''}${on('travel') ? TRAVEL_EN : ''}
 ${domains ? menuLine(domains, domainIsOn, true) : ''}
-${locationLine(true) ? `\n${locationLine(true)}\n` : ''}
 ${config.learning && on('learning') ? `- Teaching yourself: asked for something you do not know how to do, skill_search first. No lesson? Call learn_how: it learns it in Claude Code or Gemini, in the background, not you, so this model is not spent on it. Tell him in one line that you are learning it and will come back, and do not research it yourself for the lesson. Could not do it at all: skill_gap. Needs a capability in code (a conversion, a calculation, a parser) that no tool covers: build_tool. Lessons and new tools are kept only with his approval.
 ` : ''}
+${CACHE_BREAK}Now: ${now.toLocaleString('en-GB', { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${process.env.TZ}).
+Coming days: ${comingDays(now)}.
+${locationLine(true) ? `\n${locationLine(true)}\n` : ''}
 ${agent ? `${agent}\n\n` : ''}Memory about the user:
 ${memory}${state.summary ? `\n\nEarlier in this conversation:\n${state.summary}` : ''}${learning ? `\n\n${learning}` : ''}${voiceCheck() ? `\n\n${voiceCheck()}` : ''}`
 }
@@ -182,8 +181,6 @@ function systemPrompt(memory = memoryBlock('', { english: config.llm.light }), l
   if (config.llm.light) return lightPrompt(now, memory, learning, agent, domains, outbound)
   const on = (id) => !domains || domains.has(id)
   return `אתה ${config.botName}, עוזר אישי בוואטסאפ של משתמש אחד. ${process.platform === 'win32' ? 'אתה רץ על המחשב שלו.' : config.pcBridge.secret ? 'אתה רץ בענן. פעולות על המחשב שלו עוברות בגשר אל המחשב הביתי.' : 'אתה רץ על שרת.'}
-עכשיו: ${now.toLocaleString('he-IL', { weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (תאריך ISO מקומי: ${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}).
-
 אופי:
 ${persona(domains, outbound)}
 
@@ -224,7 +221,8 @@ ${on('pc') && pcEnabled() ? '• לילה טוב: כשהוא אומר "לילה 
 • ${agentRules(false)}
 • ${proactiveRules(false)}
 ${config.learning && on('learning') ? `• לימוד עצמי: כשמבקשים ממך משהו שאתה לא יודע איך לעשות, קודם skill_search. אין לקח? קרא ל-learn_how: הוא לומד את זה ב-Claude Code או ב-Gemini, ברקע, לא אתה, כדי לא לשרוף את המודל הזה. אמור למשתמש בשורה אחת שאתה לומד ושתחזור אליו, ואל תחקור בעצמך לצורך הלימוד. לא הצלחת בכלל: skill_gap. צריך יכולת בקוד (המרה, חישוב, פענוח) ואין כלי שמכסה אותה: build_tool. לקחים וכלים חדשים נכנסים רק באישור המשתמש.
-` : ''}${locationLine() ? `\n${locationLine()}\n` : ''}
+` : ''}${CACHE_BREAK}עכשיו: ${now.toLocaleString('he-IL', { weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (תאריך ISO מקומי: ${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}).
+${locationLine() ? `\n${locationLine()}\n` : ''}
 ${agent ? `${agent}\n\n` : ''}זיכרון על המשתמש:
 ${memory}${state.summary ? `\n\nסיכום של מה שדובר קודם בשיחה:\n${state.summary}` : ''}${learning ? `\n\n${learning}` : ''}${voiceCheck() ? `\n\n${voiceCheck()}` : ''}`
 }

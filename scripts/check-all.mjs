@@ -50,6 +50,7 @@ const TESTS = [
   'src/doctor-selftest.js',
   'src/agent-selftest.js',
   'src/agno-ideas-selftest.js',
+  'src/smart-selftest.js',
   'src/continuity-selftest.js',
   'scripts/converse-eval-selftest.mjs',
   'src/routing-selftest.js',
