@@ -106,7 +106,7 @@
     "livekit-server-sdk": "^2.19.2",
     "mailparser": "^3.7.2",
     "mammoth": "^1.13.0",
-    "node-ical": "^0.20.1",
+    "node-ical": "0.20.0",
     "pino": "^9.6.0",
     "qrcode": "^1.5.4",
     "unpdf": "^1.8.1",
