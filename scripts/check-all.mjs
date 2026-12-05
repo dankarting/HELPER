@@ -93,6 +93,7 @@ const TESTS = [
   'desktop/test/audio-react-check.js',
   'desktop/test/wa-announce-check.js',
   'desktop/test/guide-check.js',
+  'desktop/test/no-plan-check.js',
   'src/day-note-selftest.js',
   'src/bound-actions-selftest.js',
   'src/office-edit-selftest.js',

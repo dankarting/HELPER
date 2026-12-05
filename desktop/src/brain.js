@@ -11,7 +11,9 @@ const config = require('./config')
 
 // Claude Code answers only while the user's Claude plan is active. These are its replies when it is not
 // (signed out, plan ended, no access): from then on every ask goes straight to the API brain.
-const NO_PLAN = /not logged in|please run \/login|invalid api key|authentication|subscription|does not have access|no longer has access|credit balance|upgrade (your|to)|plan (has )?(ended|expired)|billing/i
+// "Failed to authenticate: OAuth session expired and could not be refreshed" (5 Dec 2026) slipped through as an
+// answer and was shown and spoken to him: an expired login is a signed-out Claude Code too.
+const NO_PLAN = /not logged in|please run \/login|invalid api key|authentication|failed to authenticate|oauth (session|token)|session (has )?expired|could not be refreshed|token (has )?expired|unauthori[sz]ed|subscription|does not have access|no longer has access|credit balance|upgrade (your|to)|plan (has )?(ended|expired)|billing/i
 
 const HANDS = path.join(__dirname, '..', 'bin', 'hands.mjs').replace(/\\/g, '/')
 const CONTINUE_MS = 3 * 60 * 1000   // a new ask this soon after the last one continues the same conversation
@@ -343,7 +345,9 @@ async function ask(text, extra, onEvent) {
   if (exe && claudeState !== 'signed-out') {
     try {
       const res = await askClaude(text, extra, onEvent)
-      if (res && res.ok && res.text && !/usage_limit_reached|session limit/i.test(res.text)) {
+      // A login or plan error is never his answer: Claude Code is marked signed out and the API brain answers.
+      if (res && res.text && NO_PLAN.test(res.text) && res.text.length < 400) claudeState = 'signed-out'
+      else if (res && res.ok && res.text && !/usage_limit_reached|session limit/i.test(res.text)) {
         return res
       }
     } catch {}
@@ -351,4 +355,4 @@ async function ask(text, extra, onEvent) {
   return await directLlm.ask(text, extra, onEvent)
 }
 
-module.exports = { ask, askClaude, askHelper, pingHelper, brainName, voiceOf, cancel, claudeCommand, state: () => claudeState, HANDS }
+module.exports = { NO_PLAN, ask, askClaude, askHelper, pingHelper, brainName, voiceOf, cancel, claudeCommand, state: () => claudeState, HANDS }
