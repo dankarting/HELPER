@@ -7,7 +7,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "electron .",
-    "check": "node test/no-plan-check.js && node test/selftest.js && node test/cloud-link-check.js && node test/avatar-check.js && node test/audio-react-check.js && node test/wa-announce-check.js && node test/guide-check.js"
+    "check": "node test/no-plan-check.js && node test/memory-check.js && node test/selftest.js && node test/cloud-link-check.js && node test/avatar-check.js && node test/audio-react-check.js && node test/wa-announce-check.js && node test/guide-check.js"
   },
   "dependencies": {
     "electron": "^33.4.11",

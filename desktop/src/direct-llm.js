@@ -419,14 +419,48 @@ function screenshotUrl(file) {
   return 'data:image/png;base64,' + fs.readFileSync(file).toString('base64')
 }
 
+// The conversation so far, so "תלחץ עליו" after "תחפש X" knows what "it" is. Each ask used to start from nothing.
+// Kept in memory only (never on disk): his words, what was done (tool, input, a clipped result) and the answer.
+// A pause longer than CONTINUE_MS starts a new conversation, like the Claude Code brain.
+const CONTINUE_MS = 10 * 60 * 1000
+const KEEP_MESSAGES = 12          // the last 6 exchanges
+const RESULT_CHARS = 400
+let convo = []
+let convoAt = 0
+
+function remembered(now = Date.now()) {
+  if (now - convoAt > CONTINUE_MS) convo = []
+  return convo
+}
+
+// One exchange as two plain messages: what he said, and what was done plus the answer.
+function keep(prompt, steps, answer, now = Date.now()) {
+  const done = []
+  for (const m of steps) {
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls)) {
+      for (const c of m.tool_calls) done.push(`${c.function && c.function.name}(${String((c.function && c.function.arguments) || '').slice(0, 200)})`)
+    } else if (m.role === 'tool') {
+      const text = String(m.content || '').replace(/\s+/g, ' ').trim()
+      done.push('→ ' + (text.length > RESULT_CHARS ? text.slice(0, RESULT_CHARS) + '…' : text))
+    }
+  }
+  convo.push({ role: 'user', content: prompt })
+  convo.push({ role: 'assistant', content: (done.length ? '[מה עשיתי: ' + done.join(' ') + ']\n' : '') + (answer || '') })
+  convo = convo.slice(-KEEP_MESSAGES)
+  convoAt = now
+}
+
+function forget() { convo = []; convoAt = 0 }
+
 async function ask(prompt, extra = {}, onEvent = () => {}) {
   const apiKey = config.llmApiKey
   if (!apiKey) {
     return { ok: false, text: 'חסר מפתח LLM_API_KEY בקובץ .env' }
   }
 
-  // The model from .env (LLM_MODEL) first, then the usual fallbacks.
+  // The strong model (LLM_STRONG_MODEL, smart mode) first, then LLM_MODEL, then the usual fallbacks.
   const models = [...new Set([
+    config.llmStrongModel,
     config.llmModel,
     'openai/gpt-4o-mini',
     'deepseek/deepseek-chat',
@@ -443,15 +477,21 @@ async function ask(prompt, extra = {}, onEvent = () => {}) {
     } catch {}
   }
 
-  const messages = [
+  const history = remembered().slice()
+  const start = [
     { role: 'system', content: systemPrompt(extra) },
+    ...history,
     { role: 'user', content: userContent }
   ]
 
   for (const model of models) {
     try {
+      const messages = start.slice()
       const res = await callWithTools(apiKey, model, messages, onEvent)
-      if (res && res.text) return { ok: true, text: res.text }
+      if (res && res.text) {
+        keep(prompt, messages.slice(start.length), res.text)
+        return { ok: true, text: res.text }
+      }
     } catch (e) {
       if (e.message && e.message.includes('404')) continue
       // If error is not a 404 model missing, try next model or throw
@@ -521,4 +561,4 @@ async function callWithTools(apiKey, model, messages, onEvent, turn = 0) {
   return { ok: true, text: msg.content ? msg.content.trim() : '' }
 }
 
-module.exports = { ask, TOOLS }
+module.exports = { ask, TOOLS, forget, _test: { remembered, keep, CONTINUE_MS } }

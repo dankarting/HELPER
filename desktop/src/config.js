@@ -47,6 +47,8 @@ module.exports = {
   get llmApiKey() { return get('LLM_API_KEY') },
   get llmBaseUrl() { return get('LLM_BASE_URL', 'https://openrouter.ai/api/v1') },
   get llmModel() { return get('LLM_MODEL', 'openai/gpt-4o-mini') },
+  // Smart mode, like the cloud: the strong model (e.g. Sonnet) thinks first, LLM_MODEL is the fallback. LLM_SMART=off = LLM_MODEL only.
+  get llmStrongModel() { return get('LLM_SMART', 'on') === 'off' ? '' : get('LLM_STRONG_MODEL') },
   get elevenLabsApiKey() { return get('ELEVENLABS_API_KEY') },
   get elevenLabsVoiceId() { return get('ELEVENLABS_VOICE_ID', 'JIxTgeeS5w0UQyBxEnrl') },
   get elevenLabsModel() { return get('ELEVENLABS_TTS_MODEL', 'eleven_multilingual_v2') },
