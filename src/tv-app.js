@@ -78,7 +78,7 @@ export function tvCall(op, args = {}) {
 const ALIASES = {
   'נטפליקס': 'netflix', 'יוטיוב': 'youtube', 'ספוטיפיי': 'spotify', 'דיסני': 'disney', 'פליי': 'play store',
   'חנות': 'play store', 'גוגל פליי': 'play store', 'הגדרות': 'settings', 'פריים': 'prime video', 'אמזון': 'prime video',
-  'סטרימיו': 'stremio', 'סטרמיו': 'stremio', 'סטרימו': 'stremio', 'קודי': 'kodi', 'פלקס': 'plex', 'טוויץ': 'twitch',
+  'סטרימיו': 'stremio', 'סטרמיו': 'stremio', 'סטרימו': 'stremio', 'סטרימר': 'stremio', 'סטרמר': 'stremio', 'סטרימיאו': 'stremio', 'קודי': 'kodi', 'פלקס': 'plex', 'טוויץ': 'twitch',
   'יס': 'yes', 'הוט': 'hot', 'סלקום': 'cellcom', 'פרטנר': 'partner', 'כאן': 'kan', 'קשת': 'mako', 'רשת': 'reshet',
 }
 export function matchApp(apps, query) {
@@ -86,7 +86,11 @@ export function matchApp(apps, query) {
   if (!q) return null
   const exact = apps.find((a) => a.pkg.toLowerCase() === q)
   if (exact) return exact
-  const wanted = (ALIASES[q] || q).toLowerCase()
+  // "את הסטרימר", "הנטפליקס": the way he says it, with the Hebrew article in front.
+  const bare = q.replace(/^את\s+/, '')
+  const key = ALIASES[bare] ? bare : ALIASES[bare.replace(/^ה/, '')] ? bare.replace(/^ה/, '') : bare
+  const wanted = (ALIASES[key] || key).toLowerCase()
+  if (wanted.length < 2) return null
   return (
     apps.find((a) => a.label.toLowerCase() === wanted) ||
     apps.find((a) => a.label.toLowerCase().includes(wanted)) ||

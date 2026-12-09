@@ -37,6 +37,49 @@ export function tvOutcome(result) {
   return `לא הצלחתי בטלוויזיה: ${text}`
 }
 
+// "תפתח לי סטרימר", "open netflix on the tv": a request that is ONLY to open an app. Returns the app words, or ''.
+// Anything more ("ותפעיל את נפוליאון", "תמצא את הפרק הבא") is not plain and goes to the agent.
+const OPEN_ONLY = /^(?:תפתח(?:י)?|פתח(?:י)?|תעלה|תעלי|תכנס(?:י)?\s+ל|תיכנס(?:י)?\s+ל|open)\s+(?:לי\s+|me\s+)?(?:את\s+)?(.+?)(?:\s+(?:ב|on\s+the\s+|in\s+the\s+)?(?:טלוויזיה|טלויזיה|מקרן|סלון|tv))?\s*[.!?]*$/i
+export function plainOpenApp(goal) {
+  // The model may add the English name in brackets ("תפתח סטרימר (Stremio)"): that name wins.
+  const raw = String(goal || '').trim()
+  const named = raw.match(/\(([^()]{2,30})\)\s*[.!?]*$/)
+  const m = raw.replace(/\s*\([^()]*\)\s*([.!?]*)$/, '$1').match(OPEN_ONLY)
+  if (!m) return ''
+  const words = m[1].trim()
+  // An app name is one to three words; "ו" + a verb means a second step.
+  if (!words || words.split(/\s+/).length > 3 || /(^|\s)ו\S/.test(words.replace(/^ו/, ''))) return ''
+  return named ? named[1].trim() : words
+}
+
+// tv_do. A request that only opens an app is done at once, like a remote, with no agent watching the screen; the agent
+// runs in the background for the rest. When it ends, the TV screen shows a line only when he must do something or
+// it failed: a success he already sees for himself, and a line over the film he is watching is what he hates.
+export async function tvDo(goal, ctx = {}, { call = tvCall, run = runOnTv } = {}) {
+  const appWords = plainOpenApp(goal)
+  if (appWords) {
+    const { apps = [] } = await call('apps')
+    const app = matchApp(apps, appWords)
+    if (app) {
+      await call('open_app', { pkg: app.pkg })
+      return `DONE: ${app.label} פתוח בטלוויזיה.
+[Reply in one short Hebrew line, masculine singular: it is open. Nothing else.]`
+    }
+  }
+  if (ctx.background) {
+    const job = ctx.background('בטלוויזיה: ' + String(goal).slice(0, 40), goal, async (signal) => {
+      const result = await run(goal, { ...ctx, signal })
+      const line = tvOutcome(result)
+      if (!/^DONE\b/.test(String(result || '').trim())) await call('show', { text: line }).catch(() => {})
+      return line
+    })
+    return `"${job.title}" רץ ברקע. אמור לו במשפט קצר אחד שאתה עושה את זה עכשיו בטלוויזיה, בלי לחכות.`
+  }
+  const result = await run(goal, ctx)
+  return `${result}
+[Reply in one short spoken Hebrew line, masculine singular. DONE: what is on the TV now. NEED_USER: exactly what he must do with the remote. FAIL: the honest reason.]`
+}
+
 export const stremioLink = (t) => `stremio:///detail/${t.type}/${t.id}`
 
 const str = (description) => ({ type: 'string', description })
@@ -133,22 +176,7 @@ export const tvTools = [
     enabled: tvConnected,
     description: 'מבצע כל משימה בטלוויזיה מקצה לקצה: הסוכן רואה מה יש על המסך (רשימה וצילום) ולוחץ כמו בשלט עד שזה קורה. "תפעיל בסטרימיו את נפוליאון ותבחר מקור", "תמצא את הפרק הבא של...", "תדליק כתוביות", "תשים ביוטיוב שיר של...". לכל מה שהשלט הפשוט, tv_power_on, tv_power_off ו-tv_play לא גומרים לבד. אל תשתמש בזה רק כדי להדליק או לכבות את המקרן או הטלוויזיה. קנייה או השכרה באפליקציה עוצרת לאישור. מחזיר DONE, NEED_USER, DENIED או FAIL.',
     parameters: obj({ goal: str('הבקשה של המשתמש כמו שהיא, במילים שלו. אל תוסיף שלבים או דרישות שהוא לא ביקש (למשל דף מקורות או בחירת מקור כשביקש רק לפתוח). מותר להוסיף בסוגריים את שם הסרט/סדרה באנגלית') }),
-    async run({ goal }, ctx) {
-      // It can take minutes (a torrent buffering), longer than the TV waits for an answer: it runs in the background,
-      // and its outcome goes up on the TV screen and comes in the chat.
-      if (ctx.background) {
-        const job = ctx.background('בטלוויזיה: ' + String(goal).slice(0, 40), goal, async (signal) => {
-          const result = await runOnTv(goal, { ...ctx, signal })
-          const line = tvOutcome(result)
-          await tvCall('show', { text: line }).catch(() => {})
-          return line
-        })
-        return `"${job.title}" רץ ברקע. אמור לו במשפט קצר אחד שאתה עושה את זה עכשיו בטלוויזיה, בלי לחכות.`
-      }
-      const result = await runOnTv(goal, ctx)
-      return `${result}
-[Reply in one short spoken Hebrew line, masculine singular. DONE: what is on the TV now. NEED_USER: exactly what he must do with the remote. FAIL: the honest reason.]`
-    },
+    run: ({ goal }, ctx) => tvDo(goal, ctx),
   },
   {
     name: 'tv_restart_app',
