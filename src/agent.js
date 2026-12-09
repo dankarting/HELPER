@@ -28,6 +28,7 @@ import { record as recordAudit } from './audit.js'
 import { approvalScope, auditApproval } from './approvals.js'
 import { learnFrom } from './memory-learn.js'
 import { tryOrchestrateAgentTeam } from './agent-team/orchestrator.js'
+import { crewOn } from './crew-config.js'
 import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planText, savedPlan, keepPlan, clearPlan } from './planner.js'
 import { proactiveRules, loopsBlock, noteUserMessage } from './proactive.js'
 import { checkLinks } from './links.js'
@@ -145,7 +146,7 @@ Working rules:
 ${on('school') && sessionEnabled() ? `- Webtop (${config.webtop.url}): fetch_page on this site reads the user's signed-in session (grades, absences, homework, messages); get_timetable gives his lesson timetable for a day. Read only. If the tool says it is not signed in, tell him to sign in again ${config.webtop.cloud ? 'on the Webtop page of the settings site. Never ask him to send the password in chat' : 'in the Webtop window'}.\n` : ''}- Do everything the message asks. If it asks for two things (a reminder and something to remember), make both tool calls, in the same step.
 - For any weekday or relative date ("Wednesday", "next week"), take the date from the list of coming days above. Do not work it out yourself.
 - Long work (controlling the computer or phone, a shopping errand, research across many sites, code to write and run) goes to start_background_task, so he can keep talking to you. Answer him in one line that it started. Quick lookups you do yourself.
-- Be economical: every tool call costs time. Use the fewest calls that answer the question, at most 3 for a lookup, then answer with what you have and say what you did not check. A goal with a plan takes the calls its steps need.
+${crewOn() ? '- A big goal with several separate parts (a trip, an event, a move, choosing between many options, a project) goes to team_up: you set up a team of agents for it yourself, each with its own part, and they work at the same time. He does not need to ask for a team. Fill in sensible assumptions instead of asking, unless one detail changes everything. Answer him in one line that the team started.\n' : ''}- Be economical: every tool call costs time. Use the fewest calls that answer the question, at most 3 for a lookup, then answer with what you have and say what you did not check. A goal with a plan takes the calls its steps need.
 - ${agentRules(true)}
 - ${proactiveRules(true)}
 - Older tool output is shortened after you read it. When a page gives you a fact you need (a price, a date), carry it forward in your own words.
@@ -870,6 +871,13 @@ export async function runBackground(title, instruction, ctx) {
   const reply = (await converse([{ role: 'user', content: BACKGROUND_PROMPT + instruction }], ctx)).trim()
   addOwnTurn({ kind: 'job', failed: false, title: label(title) }, `[משימת רקע הסתיימה: ${title}]`, reply)
   return reply
+}
+
+// One member of a team Helper put together for a goal (src/crew.js): its own conversation with Helper's tools,
+// memory and lessons, nothing added to the chat history (the team's one answer is). ctx.gate keeps it to tools
+// that need no approval.
+export async function runAgent(prompt, ctx) {
+  return (await converse([{ role: 'user', content: prompt }], ctx)).trim()
 }
 
 // A turn over its own conversation, apart from his chat: the remote panel. `messages` is that actor's own history
