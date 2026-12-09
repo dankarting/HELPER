@@ -65,6 +65,7 @@
     "check:spark": "node src/gemini-spark-selftest.js",
     "check:tv-agent": "node src/tv-agent-selftest.js",
     "check:tv-open": "node src/tv-open-selftest.js",
+    "check:taste": "node src/taste-guard-selftest.js",
     "check:docs": "node src/google-docs-selftest.js",
     "check:webtop-file": "node src/webtop-file-selftest.js",
     "check:agent-team": "node src/agent-team-selftest.js",

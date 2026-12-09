@@ -36,6 +36,7 @@ import { conduct } from './team/conductor.js'
 import { listJobs } from './jobs.js'
 import { sharedDayNote, dayNoteBlock } from './day-note.js'
 import { createGuard } from './loop-guard.js'
+import { tasteQuestion, tasteGuardOn, TASTE_NUDGE } from './taste-guard.js'
 import { smartClip, compressModel, compressText, compressLater, shortOf, COMPRESS_AT } from './tool-compress.js'
 import { entityBlock, noteExternalRead } from './entities.js'
 
@@ -674,6 +675,15 @@ async function work(messages, ctx, scaffold) {
     if (msg.tool_calls?.length) assistant.tool_calls = msg.tool_calls
     messages.push(assistant)
     if (!assistant.tool_calls) {
+      // His first answer is "which song?" to "put on a song": once, pick and do it instead (src/taste-guard.js).
+      // The question and the nudge stay in view for this turn only.
+      if (step === 0 && !isolated && !ctx.tasteNudged && tasteGuardOn() && tasteQuestion(said, assistant.content)) {
+        ctx.tasteNudged = true
+        const nudge = { role: 'user', content: TASTE_NUDGE }
+        scaffold.add(assistant).add(nudge)
+        messages.push(nudge)
+        continue
+      }
       // About to answer with a plan in hand: once, check the result against "done" first. The draft and the
       // check stay in view for this turn only.
       if (needsVerify(ctx)) {

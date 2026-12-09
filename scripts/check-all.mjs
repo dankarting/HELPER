@@ -68,6 +68,7 @@ const TESTS = [
   'src/gemini-spark-selftest.js',
   'src/tv-agent-selftest.js',
   'src/tv-open-selftest.js',
+  'src/taste-guard-selftest.js',
   'src/google-docs-selftest.js',
   'src/webtop-file-selftest.js',
   'src/agent-team-selftest.js',
