@@ -7,7 +7,7 @@ const path = require('path')
 let dir = null
 
 const DEFAULTS = {
-  helperUrl: 'http://37.60.240.231:3210',
+  helperUrl: 'http://77.216.190.99:3210',   // the Contabo server since Dec 2026 (the old 37.60.240.231 is gone)
   helperToken: '',
   model: 'haiku',              // haiku: fast; sonnet: for harder work
   micName: 'voicemod',         // part of the microphone's name; empty: Windows' default
@@ -50,6 +50,10 @@ const DEFAULTS = {
   waVoice: 'windows',          // windows: Windows' Hebrew voice, on this PC only; edge: edge-tts (Microsoft's online service)
   waMaxChars: 160,
   waPerMinute: 4,
+  // "הלפר" from across the room (ui/ear.js, src/wake.js): the room is heard and read on this PC only, and only what
+  // starts with the name goes on. Off until the owner turns it on in the tray ("לקרוא לי הלפר מכל החדר").
+  wakeWord: false,
+  wakeNames: [],               // more names to answer to, e.g. ["ג'רוויס"]
 }
 
 function init(dataDir) {

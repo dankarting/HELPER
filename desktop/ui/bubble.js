@@ -189,7 +189,7 @@ helper.on('record', async (r) => {
         onSpeech: () => { liveSpeaking = true; liveTimer = setInterval(sendPartial, 500) },
         onQuiet: () => { liveBusy = false; sendPartial() },
         onEnd: () => { stopLive(); helper.send('endpoint') },
-      })
+      }, { far: Boolean(r.far) })
     } catch (e) {
       mode = 'answer'
       playTone('error')

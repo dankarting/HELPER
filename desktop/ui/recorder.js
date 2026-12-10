@@ -8,12 +8,17 @@ window.Recorder = (() => {
   let hooks = {}
   // Speech detection, on 8 ms blocks: a noise floor that follows the room, speech when well above it.
   let samples = 0, floor = 0.004, speechMs = 0, started = false, lastLoud = 0, quietSent = false, ended = false
+  // Far: the user is across the room (HELPER was woken by its name). The voice reaches the microphone quiet and with
+  // the room's echo: the browser's echo cancelling and noise suppression are on whatever the microphone, and speech
+  // counts from a lower level.
+  let far = false
   const END_QUIET_MS = 750      // this long quiet after speech: the user is done
   const NO_SPEECH_MS = 8000     // nothing said this long: give up
   const MAX_MS = 45000
 
-  async function start(p, micName, h) {
+  async function start(p, micName, h, opts) {
     purpose = p || 'ask'
+    far = Boolean(opts && opts.far)
     chunks = []
     recording = true
     hooks = h || {}
@@ -25,7 +30,9 @@ window.Recorder = (() => {
         const inputs = devs.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications')
         if (window.helper) helper.send('mics', inputs.map((d) => d.label))
         const vm = micName ? inputs.find((d) => d.label.toLowerCase().includes(String(micName).toLowerCase())) : null
-        if (vm) {
+        if (vm && far) {
+          audioConstraints = { deviceId: { exact: vm.deviceId }, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        } else if (vm) {
           // A chosen microphone as it is: WebRTC's echo cancelling and noise suppression flatten virtual
           // devices (Voicemod) and add nothing for a real one that already cleans its own sound.
           audioConstraints = {
@@ -74,7 +81,7 @@ window.Recorder = (() => {
   function listen(rms, n, rate) {
     const ms = (samples / rate) * 1000
     if (ms < 250 || ended) return   // the start tone, and the microphone settling
-    const threshold = Math.max(0.012, floor * 3.5)
+    const threshold = far ? Math.max(0.006, floor * 3) : Math.max(0.012, floor * 3.5)
     const loud = rms > threshold
     if (!loud) floor = rms < floor ? floor * 0.9 + rms * 0.1 : floor * 0.998 + rms * 0.002
     const block = (n / rate) * 1000

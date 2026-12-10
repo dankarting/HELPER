@@ -321,7 +321,8 @@ check('main: the avatar starts only when turned on; off destroys it', () => {
 check('preload: the avatar channels are named, nothing more', () => {
   const pre = fs.readFileSync(path.join(__dirname, '..', 'ui', 'preload.js'), 'utf8')
   assert.ok(/const IN = new Set\(\[[^\]]*'avatar'[^\]]*\]\)/.test(pre))
-  assert.ok(/'avatar-hover', 'avatar-drag', 'avatar-click', 'avatar-menu'\]\)/.test(pre))
+  // After the avatar's own: only the ear's two ("הלפר" from across the room, src/wake.js).
+  assert.ok(/'avatar-hover', 'avatar-drag', 'avatar-click', 'avatar-menu', 'ear-audio', 'ear-state'\]\)/.test(pre))
 })
 
 // ---- the cloud event client (a scripted fetch: no server) ----------------------------------------------

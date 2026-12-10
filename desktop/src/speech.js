@@ -198,19 +198,23 @@ async function transcribe(root, wav, prompt, { snapWords = true } = {}) {
  * Was anything said? 20 ms frames of a 16-bit mono WAV, louder than quiet room noise, for at least 0.2 s in all.
  * Whisper never returns nothing: on silence it makes up a sentence, so silence must not reach it.
  */
-function hasSpeech(wav) {
+function hasSpeech(wav, { far = false } = {}) {
   const pcm = new Int16Array(wav.buffer, wav.byteOffset + 44, Math.floor((wav.length - 44) / 2))
   const frame = 320
-  let loud = 0
+  const all = []
   let peak = 0
   for (let i = 0; i + frame <= pcm.length; i += frame) {
     let sum = 0
     for (let j = i; j < i + frame; j++) sum += pcm[j] * pcm[j]
     const rms = Math.sqrt(sum / frame) / 32768
     if (rms > peak) peak = rms
-    if (rms > 0.010) loud++
+    all.push(rms)
   }
-  return loud >= 8 && peak > 0.022
+  if (!far) return all.filter((r) => r > 0.010).length >= 8 && peak > 0.022
+  // Across the room the voice is quiet: speech is what stands well above this recording's own noise floor.
+  const floor = all.slice().sort((p, q) => p - q)[Math.floor(all.length * 0.1)] || 0
+  const bar = Math.max(0.004, floor * 4)
+  return all.filter((r) => r > bar).length >= 10 && peak > Math.max(0.006, floor * 5)
 }
 
 // What whisper (and this Hebrew model, trained on Knesset sessions and subtitles) says over silence or noise.

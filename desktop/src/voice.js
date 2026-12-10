@@ -1,6 +1,9 @@
-// Spoken answers. The cloud HELPER speaks with Edge-TTS. ElevenLabs is used here only when
-// TTS_PROVIDER=elevenlabs. Otherwise: the cloud voice, then a local edge-tts if it is installed,
-// then Windows' Hebrew voice.
+// Spoken answers. The cloud HELPER speaks with Edge-TTS. On this PC, TTS_PROVIDER picks a better voice first:
+//   google     Google Cloud Chirp 3 HD (he-IL), the most natural Hebrew voice (GOOGLE_TTS_API_KEY; 1M characters a
+//              month free, then $30 per million)
+//   elevenlabs ElevenLabs eleven_v3 (ELEVENLABS_API_KEY)
+// Then the cloud voice, then a local edge-tts if it is installed, then Windows' Hebrew voice (Asaf, the robotic one).
+// A cloud that did not answer is skipped for a few minutes, so the next answer is not 8 seconds late too.
 'use strict'
 const fs = require('fs')
 const os = require('os')
@@ -8,7 +11,8 @@ const path = require('path')
 const crypto = require('crypto')
 const { execFile, execFileSync } = require('child_process')
 const config = require('./config')
-const brain = require('./brain')
+// brain is loaded when first needed (it brings Electron with it; the voice tests run without it).
+const brain = { voiceOf: (t) => require('./brain').voiceOf(t) }
 
 const MODEL = 'eleven_v3'
 const cacheDir = path.join(os.tmpdir(), 'helper-voice-cache')
@@ -80,6 +84,46 @@ async function elevenLabs(text) {
   }
 }
 
+/**
+ * Google Cloud Text-to-Speech, Chirp 3 HD: the voice of Google's assistant, in Hebrew. REST with an API key (the key
+ * needs the Text-to-Speech API enabled on its project). MP3 bytes, cached on disk like ElevenLabs, or null.
+ */
+async function google(text, opts = {}) {
+  const apiKey = opts.apiKey || config.googleTtsApiKey
+  if (!apiKey) return null
+  const voice = opts.voice || config.googleTtsVoice
+  const rate = Number(opts.rate || config.googleTtsRate) || 1
+  const hash = crypto.createHash('md5').update(`google:${voice}:${rate}:${text}`).digest('hex')
+  const cachePath = path.join(cacheDir, `${hash}.mp3`)
+  try {
+    const cached = fs.readFileSync(cachePath)
+    if (cached.length > 500) return cached
+  } catch {}
+  const doFetch = opts.fetch || fetch
+  try {
+    const res = await doFetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
+      method: 'POST',
+      // The key in a header, not in the address (addresses end up in logs).
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Goog-Api-Key': apiKey },
+      body: JSON.stringify({
+        input: { text },
+        voice: { languageCode: voice.slice(0, 5) || 'he-IL', name: voice },
+        audioConfig: { audioEncoding: 'MP3', speakingRate: rate },
+      }),
+      signal: AbortSignal.timeout(9000),
+    })
+    if (!res.ok) { google.lastError = 'google ' + res.status; return null }
+    const j = await res.json()
+    const buf = Buffer.from(String(j.audioContent || ''), 'base64')
+    if (buf.length <= 500) return null
+    try { fs.writeFileSync(cachePath, buf) } catch {}
+    return buf
+  } catch (e) {
+    google.lastError = 'google ' + (e.name || 'error')
+    return null
+  }
+}
+
 /** Windows' Hebrew voice → WAV bytes, or null when it has none. */
 function local(text) {
   return new Promise((resolve) => {
@@ -95,6 +139,14 @@ function local(text) {
       })
   })
 }
+
+function wantsGoogle() {
+  return ['google', 'chirp', 'gcp'].includes(config.ttsProvider)
+}
+
+// The cloud HELPER's voice: after a miss (server down, old address) it is skipped for a few minutes.
+let cloudDownUntil = 0
+const CLOUD_PAUSE_MS = 3 * 60 * 1000
 
 function wantsEleven() {
   return ['eleven', 'elevenlabs', '11labs'].includes(config.ttsProvider)
@@ -146,6 +198,13 @@ async function of(text, ready = null) {
   if (!say) return null
   if (ready) return { b64: ready, mime: 'audio/mpeg' }
 
+  if (wantsGoogle()) {
+    try {
+      const mp3 = await google(say)
+      if (mp3) return { b64: mp3.toString('base64'), mime: 'audio/mpeg' }
+    } catch {}
+  }
+
   if (wantsEleven()) {
     try {
       const mp3 = await elevenLabs(say)
@@ -153,10 +212,13 @@ async function of(text, ready = null) {
     } catch {}
   }
 
-  try {
-    const mp3 = await Promise.race([brain.voiceOf(say), new Promise((r) => setTimeout(() => r(null), 8000))])
-    if (mp3 && mp3.length > 500) return { b64: mp3.toString('base64'), mime: 'audio/mpeg' }
-  } catch {}
+  if (Date.now() >= cloudDownUntil) {
+    try {
+      const mp3 = await Promise.race([brain.voiceOf(say), new Promise((r) => setTimeout(() => r(null), 8000))])
+      if (mp3 && mp3.length > 500) return { b64: mp3.toString('base64'), mime: 'audio/mpeg' }
+      cloudDownUntil = Date.now() + CLOUD_PAUSE_MS
+    } catch { cloudDownUntil = Date.now() + CLOUD_PAUSE_MS }
+  }
 
   if (!wantsEleven()) {
     try {
@@ -169,4 +231,4 @@ async function of(text, ready = null) {
   return wav ? { b64: wav.toString('base64'), mime: 'audio/wav' } : null
 }
 
-module.exports = { of, speakable, local, elevenLabs, localEdge }
+module.exports = { of, speakable, local, elevenLabs, google, localEdge }

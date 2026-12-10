@@ -51,6 +51,10 @@ module.exports = {
   get elevenLabsVoiceId() { return get('ELEVENLABS_VOICE_ID', 'JIxTgeeS5w0UQyBxEnrl') },
   get elevenLabsModel() { return get('ELEVENLABS_TTS_MODEL', 'eleven_multilingual_v2') },
   get ttsProvider() { return (get('TTS_PROVIDER') || '').trim().toLowerCase() },
+  get googleTtsApiKey() { return get('GOOGLE_TTS_API_KEY') },
+  // Chirp 3 HD voices: Aoede, Kore, Leda, Zephyr (women), Charon, Fenrir, Orus, Puck (men) and more.
+  get googleTtsVoice() { return get('GOOGLE_TTS_VOICE', 'he-IL-Chirp3-HD-Aoede') },
+  get googleTtsRate() { return get('GOOGLE_TTS_RATE', '1.05') },
   get edgeVoice() { return get('EDGE_TTS_VOICE', 'he-IL-HilaNeural') },
   get edgeRate() { return get('EDGE_TTS_RATE', '+0%') },
 }

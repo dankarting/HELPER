@@ -12,7 +12,7 @@ app.setAppUserModelId('il.helper.desktop')
 app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling')   // our media keys must reach the player
 
 const ROOT = __dirname
-let store, apps, speech, instant, home, hands, handsServer, brain, win32, hook, voiceOut, phrase
+let store, apps, speech, instant, home, hands, handsServer, brain, win32, hook, voiceOut, phrase, wake
 
 let bubble = null, pill = null, tray = null
 const overlays = new Map()          // display id → transparent window for rings and marks
@@ -575,8 +575,9 @@ function waMenu() {
 
 // ---- talking --------------------------------------------------------------------------------------
 
-function startListening() {
+function startListening({ far = false } = {}) {
   noteOutside()
+  farAsk = far
   bubble.webContents.send('play', null)   // talking over HELPER stops its voice
   if (mode === 'thinking') brain.cancel()
   mode = 'listening'
@@ -587,7 +588,7 @@ function startListening() {
   log('listening')
   peekFront()   // the window in front is read while the user talks
   bubbleState({ mode: 'listening', mark: Boolean(mark) })
-  bubble.webContents.send('record', { action: 'start', purpose: 'ask', mic: store.settings().micName })
+  bubble.webContents.send('record', { action: 'start', purpose: 'ask', mic: store.settings().micName, far })
 }
 
 function stopListening(cancel) {
@@ -735,14 +736,17 @@ const isCommand = (t) => { const p = instant.parse(t); return Boolean(p && (p.st
 
 async function onAudio({ wav, purpose, lastLoud }) {
   const bytes = Buffer.from(wav)
-  log('audio', purpose, bytes.length, 'bytes, speech:', speech.hasSpeech(bytes), 'level:', speech.level(bytes).toFixed(3))
+  const far = purpose === 'ask' && farAsk
+  farAsk = false
+  const spoke = speech.hasSpeech(bytes, { far })
+  log('audio', purpose, bytes.length, 'bytes, speech:', spoke, 'level:', speech.level(bytes).toFixed(3), far ? '(far)' : '')
   // Under a quarter second: accidental tap or instant release.
   if (bytes.length < 8000) {
     if (purpose === 'dictate') { pill.hide(); return }
     mode = 'idle'
     return bubbleState({ mode: 'hidden' })
   }
-  if (!speech.hasSpeech(bytes)) {
+  if (!spoke) {
     const lvl = speech.level(bytes)
     log('silence or low speech level:', lvl.toFixed(3))
     if (purpose === 'dictate') {
@@ -1299,6 +1303,67 @@ function startHotkeys() {
   }
 }
 
+// ---- the ear: "הלפר" from across the room ----------------------------------------------------------
+// Off until the owner turns it on in the tray. A hidden window (ui/ear.html) hears the room and hands each short
+// thing said to this PC's own speech model. Only what starts with HELPER's name goes on: "הלפר" alone opens the
+// microphone (far-field: echo cancelling and noise suppression on), "הלפר תדליק את האור" is asked at once. All the
+// rest is dropped at once, never logged or kept, and no audio leaves the PC. While HELPER listens, thinks or speaks
+// (and a second after it stops speaking) the ear is deaf, so its own voice never wakes it.
+
+let earWin = null, earPaused = null, earBusy = false, earStatus = 'off', farAsk = false, earSpokeAt = 0, earTimer = null
+const EAR_ECHO_MS = 1200
+
+function earSend(m) { if (earWin && !earWin.isDestroyed()) earWin.webContents.send('ear', m) }
+
+function applyEar() {
+  const s = store.settings()
+  if (!s.wakeWord || !speech.available(ROOT)) {
+    clearInterval(earTimer); earTimer = null
+    if (earWin && !earWin.isDestroyed()) { earSend({ on: false }); earWin.destroy() }
+    earWin = null; earPaused = null
+    earStatus = s.wakeWord ? 'no-speech' : 'off'
+    return
+  }
+  if (!earWin || earWin.isDestroyed()) {
+    earWin = new BrowserWindow({ show: false, width: 10, height: 10, skipTaskbar: true, focusable: false,
+      webPreferences: { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
+    earWin.loadFile(path.join(ROOT, 'ui', 'ear.html'))
+    watchConsole(earWin, 'ear')
+    earWin.webContents.once('did-finish-load', () => { earPaused = null; earSend({ mic: store.settings().micName || '', on: true }); earTick() })
+  } else earSend({ mic: s.micName || '', on: true })
+  if (!earTimer) earTimer = setInterval(earTick, 250)
+}
+
+/** Deaf while HELPER is busy or speaking, and a moment after (the room's echo of its voice). */
+function earTick() {
+  if (avatarSpeaking) earSpokeAt = Date.now()
+  const paused = mode !== 'idle' || avatarSpeaking || Boolean(pendingConfirm) || Date.now() - earSpokeAt < EAR_ECHO_MS
+  if (paused !== earPaused) { earPaused = paused; earSend({ paused }) }
+}
+
+async function onEar({ wav }) {
+  if (earBusy || earPaused || mode !== 'idle') return
+  const bytes = Buffer.from(wav)
+  if (!speech.hasSpeech(bytes, { far: true })) return
+  earBusy = true
+  try {
+    const names = store.settings().wakeNames || []
+    const heard = await speech.transcribe(ROOT, bytes, wake.WAKE_HINT, { snapWords: false }).catch(() => '')
+    const m = wake.matchWake(heard, names)
+    if (!m || mode !== 'idle') return   // not a call: dropped, nothing logged
+    log('ear: woke', m.rest ? '(with an ask)' : '(name only)')
+    if (!wake.hasAsk(m.rest)) return startListening({ far: true })
+    // Name and ask in one breath: read again with the commands' hints, the name taken off.
+    const strip = (t) => { const w = wake.matchWake(t, names); return w ? w.rest : t }
+    const again = await speech.transcribeBest(ROOT, bytes, [speech.HINTS, speechHints()], (t) => isCommand(strip(t))).catch(() => '')
+    const ask = (again && wake.matchWake(again, names) ? strip(again) : '') || m.rest
+    if (mode !== 'idle') return
+    handleAsk(ask, { voice: true })
+  } finally { earBusy = false }
+}
+
+const EAR_STATUS = { off: 'כבוי', 'no-speech': 'אין מנוע דיבור במחשב (desktop\\vendor)', listening: 'מקשיב', failed: 'המיקרופון לא נפתח' }
+
 // ---- tray ---------------------------------------------------------------------------------------
 
 function bridgeLabel() {
@@ -1322,6 +1387,8 @@ function trayMenu() {
       { label: 'חכם (Sonnet)', type: 'radio', checked: s.model === 'sonnet', click: () => { store.saveSettings({ model: 'sonnet' }); refreshTray() } },
     ] },
     { label: 'תשובות בקול של HELPER', type: 'checkbox', checked: s.speakAnswers, click: (i) => { store.saveSettings({ speakAnswers: i.checked }) } },
+    { label: 'לקרוא לי "הלפר" מכל החדר', type: 'checkbox', checked: Boolean(s.wakeWord), click: (i) => { store.saveSettings({ wakeWord: i.checked }); applyEar(); refreshTray() } },
+    { label: 'הקשבה לשם: ' + (s.wakeWord ? EAR_STATUS[earStatus] || earStatus : 'כבויה'), enabled: false },
     { label: 'להפעיל עם Windows', type: 'checkbox', checked: s.startAtLogin, click: (i) => { store.saveSettings({ startAtLogin: i.checked }); applyLogin() } },
     { label: 'לפתוח את הגשר למחשב עם HELPER', type: 'checkbox', checked: s.bridgeAtStart, click: (i) => { store.saveSettings({ bridgeAtStart: i.checked }); if (i.checked) require('./src/bridge').start({ exe: brain.claudeCommand(), cwd: path.join(ROOT, '..'), log }); refreshTray() } },
     { label: bridgeLabel(), enabled: false },
@@ -1366,11 +1433,11 @@ function micShort(label) {
 
 function micMenu() {
   const chosen = String(store.settings().micName || '').toLowerCase()
-  const items = [{ label: 'ברירת המחדל של Windows', type: 'radio', checked: !chosen, click: () => store.saveSettings({ micName: '' }) }]
+  const items = [{ label: 'ברירת המחדל של Windows', type: 'radio', checked: !chosen, click: () => { store.saveSettings({ micName: '' }); applyEar() } }]
   for (const l of knownMics) {
     const short = micShort(l)
     if (/cable|virtual audio|steam streaming|oculus/i.test(l)) continue
-    items.push({ label: short, sublabel: l, type: 'radio', checked: Boolean(chosen) && l.toLowerCase().includes(chosen) && chosen === short.toLowerCase(), click: () => store.saveSettings({ micName: short }) })
+    items.push({ label: short, sublabel: l, type: 'radio', checked: Boolean(chosen) && l.toLowerCase().includes(chosen) && chosen === short.toLowerCase(), click: () => { store.saveSettings({ micName: short }); applyEar() } })
   }
   if (knownMics.length === 0) items.push({ label: 'המיקרופונים יופיעו אחרי הפעם הראשונה שתדבר', enabled: false })
   return items
@@ -1419,6 +1486,7 @@ app.whenReady().then(async () => {
   brain = require('./src/brain')
   voiceOut = require('./src/voice')
   phrase = require('./src/phrase')
+  wake = require('./src/wake')
   win32 = require('./src/win32')
   hook = require('uiohook-napi')
 
@@ -1470,6 +1538,13 @@ app.whenReady().then(async () => {
   ipcMain.on('mics', (e, labels) => { if (Array.isArray(labels)) { knownMics = labels.map(String).filter(Boolean); refreshTray() } })
   ipcMain.on('mark-cancel', (e) => { const o = BrowserWindow.fromWebContents(e.sender); giveKeyboardBack(); if (o) { o.setIgnoreMouseEvents(true); o.setFocusable(false) } mode = 'idle'; bubbleState({ mode: 'hidden' }) })
   ipcMain.on('pill-audio', (e, data) => onAudio(data))
+  ipcMain.on('ear-audio', (e, data) => { if (data && data.wav) onEar(data).catch((err) => log('ear', err.message)) })
+  ipcMain.on('ear-state', (e, st) => {
+    const t = String(st)
+    log('ear', t.slice(0, 80))
+    earStatus = /^on/.test(t) ? 'listening' : /^mic failed/.test(t) ? 'failed' : 'off'
+    refreshTray()
+  })
   // The avatar: over it the window catches the mouse (to drag it); anywhere else clicks go through.
   ipcMain.on('avatar-hover', (e, on) => { if (avatarWin && !avatarWin.isDestroyed() && !avatarDrag) avatarWin.setIgnoreMouseEvents(!on, { forward: true }) })
   ipcMain.on('avatar-drag', (e, phase) => { if (phase === 'start') startAvatarDrag(); else endAvatarDrag() })
@@ -1515,6 +1590,8 @@ app.whenReady().then(async () => {
   powerMonitor.on('unlock-screen', () => { waLocked = false; if (waAnn) waAnn.reset() })
   powerMonitor.on('resume', () => { if (waAnn) waAnn.reset() })
   applyWa()
+  // "הלפר" from across the room, only when turned on (tray). Off by default.
+  applyEar()
 
   log('started')
   if (!askFromArgs(process.argv)) {
