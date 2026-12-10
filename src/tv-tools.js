@@ -2,6 +2,7 @@
 // volume is what a remote control does, so none of them asks first.
 import { tvConnected, tvCall, matchApp } from './tv-app.js'
 import { runOnTv } from './tv-agent.js'
+import { line } from './voice-lines.js'
 
 const CINEMETA = 'https://v3-cinemeta.strem.io'
 
@@ -31,10 +32,10 @@ export function tvOutcome(result) {
   const m = String(result || '').match(/^(DONE|NEED_USER|FAIL|DENIED|STOPPED): ([^\n]*)/)
   if (!m) return 'סיימתי בטלוויזיה.'
   const [, status, text] = m
-  if (status === 'DONE') return text || 'בוצע בטלוויזיה.'
-  if (status === 'NEED_USER') return `צריך אותך: ${text}`
+  if (status === 'DONE') return text || line('tvDone')
+  if (status === 'NEED_USER') return line('tvNeedUser', text)
   if (status === 'DENIED') return 'לא אישרת, אז לא קניתי ולא שכרתי כלום.'
-  return `לא הצלחתי בטלוויזיה: ${text}`
+  return line('tvFailed', text)
 }
 
 // "תפתח לי סטרימר", "open netflix on the tv": a request that is ONLY to open an app. Returns the app words, or ''.

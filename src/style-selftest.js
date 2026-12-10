@@ -42,7 +42,42 @@ const CASES = [
   ['בהצלחה במבחן! 🍀', 'בהצלחה במבחן! 🍀'],
 ]
 
+// The passes added for the Instinct voice (STYLE_GUARD, on by default). Each new pattern comes with a near miss
+// right after it that must pass untouched.
+const GUARD_CASES = [
+  ['בוודאי! קבעתי לך תזכורת למחר ב-8.', 'קבעתי לך תזכורת למחר ב-8.'],
+  ['בוודאי שאני זוכר, אמרת שאתה שונא כוסברה.', 'בוודאי שאני זוכר, אמרת שאתה שונא כוסברה.'],
+  ['אשמח לסייע! השיעור הראשון מחר ב-8:00.', 'השיעור הראשון מחר ב-8:00.'],
+  ['הבנתי שאתה רוצה לדעת מה מזג האוויר מחר. 24° ובלי גשם.', '24° ובלי גשם.'],
+  ['אני מבין שאתה עייף, אז נעשה את זה מהר.', 'אני מבין שאתה עייף, אז נעשה את זה מהר.'],
+  ['הבנתי שאתה מחפש טיסה זולה.', 'הבנתי שאתה מחפש טיסה זולה.'],
+  ['להלן התוצאות:\n• X ב-349 ₪\n• Y ב-399 ₪', '• X ב-349 ₪\n• Y ב-399 ₪'],
+  ['להלן ההסבר: זה עובד כך.', 'להלן ההסבר: זה עובד כך.'],
+  ['חשוב לציין שהמחיר לא כולל משלוח.', 'המחיר לא כולל משלוח.'],
+  ['389 ₪. חשוב לציין כי זה לפני משלוח.', '389 ₪. זה לפני משלוח.'],
+  ['חשוב לציין שם מלא בטופס.', 'חשוב לציין שם מלא בטופס.'],
+  ['המבחן זז - כדאי להתחיל היום.', 'המבחן זז, כדאי להתחיל היום.'],
+  ['טיסה תל אביב - לונדון ב-349 ₪', 'טיסה תל אביב - לונדון ב-349 ₪'],
+  ['• כימיה - אין לי הגשה', '• כימיה - אין לי הגשה'],
+  ['התשלום נכשל, צריך לנסות שוב 🙂', 'התשלום נכשל, צריך לנסות שוב'],
+  ['מחר 24°, אפשר ים 😎', 'מחר 24°, אפשר ים 😎'],
+  ['שלחתי לה.\nמקווה שעזרתי!', 'שלחתי לה.'],
+  ['מקווה שעזרתי!', 'מקווה שעזרתי!'],
+  ['קבעתי.\nאם יש עוד שאלות, אני כאן 😊', 'קבעתי.'],
+  ['אם יש עוד שאלות על החומר, תשאל אותי במבחן החוזר', 'אם יש עוד שאלות על החומר, תשאל אותי במבחן החוזר'],
+]
+
 let passed = 0
+for (const [input, expected] of GUARD_CASES) {
+  assert.equal(polish(input), expected, `guard polish(${JSON.stringify(input)})`)
+  passed++
+}
+// STYLE_GUARD=off: the added passes stop; the earlier ones still run.
+process.env.STYLE_GUARD = 'off'
+assert.equal(polish('חשוב לציין שהמחיר לא כולל משלוח.'), 'חשוב לציין שהמחיר לא כולל משלוח.')
+assert.equal(polish('בטח! מחר 24°.'), 'מחר 24°.')
+delete process.env.STYLE_GUARD
+passed += 2
 for (const [input, expected] of CASES) {
   assert.equal(polish(input), expected, `polish(${JSON.stringify(input)})`)
   passed++
@@ -59,7 +94,7 @@ for (const [err, want] of [
   [new Error('fetch failed'), /שירות חיצוני/],
   [new Error('Google HTTP 500: x'), /שירות חיצוני/],
   [new Error('החשבון לא מחובר'), /^החשבון לא מחובר$/],
-  [new Error('Cannot read properties of undefined'), /משהו השתבש/],
+  [new Error('Cannot read properties of undefined'), /משהו (?:השתבש|נתקע)/],
 ]) {
   assert.match(humanError(err), want)
   passed++

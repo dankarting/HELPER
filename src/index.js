@@ -34,6 +34,7 @@ import { calendarOn, listEvents } from './calendar.js'
 import { getDay } from './day.js'
 import { backupTick } from './backup.js'
 import { humanError } from './style.js'
+import { line } from './voice-lines.js'
 import { takeProactiveSlot } from './metrics.js'
 import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand } from './notice-learning.js'
 import { parsePhoneMessage, handlePhoneCommand, phoneEnabled, phoneStatus } from './phone.js'
@@ -274,7 +275,7 @@ const wa = await startWhatsApp(async (m) => {
     // The stopped turn rolls its own messages back; the history is cleared only after that, never under it.
     if (running) await Promise.race([running.done, new Promise((r) => setTimeout(r, 10000))])
     resetHistory()
-    return wa.send(state.owner.jid, 'שיחה חדשה. הזיכרון, התזכורות והמעקבים נשארו.')
+    return wa.send(state.owner.jid, line('newChat'))
   }
   if (pendingConfirm) {
     const resolve = pendingConfirm
@@ -301,7 +302,7 @@ const wa = await startWhatsApp(async (m) => {
   if (parseDoctor(text)) return wa.send(state.owner.jid, await doctorNow())
   if (text === '/compact') {
     const done = await compact(true).catch((e) => (console.log(`[compact] ${e.message}`), false))
-    return wa.send(state.owner.jid, done ? 'סיכמתי את השיחה עד עכשיו ופיניתי מקום.' : 'אין מה לסכם כרגע.')
+    return wa.send(state.owner.jid, done ? line('compacted') : line('nothingToCompact'))
   }
   if (text === '/model' || text.startsWith('/model ')) {
     const want = text.slice(6).trim()
@@ -400,7 +401,7 @@ const wa = await startWhatsApp(async (m) => {
         // The work may already be complete. Only answer delivery is unconfirmed.
         // Do not invite repeating the task or automatically resend its original answer.
         console.log('[voice] answer text delivery unconfirmed')
-        const noticeId = await wa.send(state.owner.jid, 'לא הצלחתי לאשר שהתשובה הגיעה אליך במלואה. זה לא אומר שהפעולות שביקשת לא בוצעו. לא אבצע אותן שוב אוטומטית.').catch(() => null)
+        const noticeId = await wa.send(state.owner.jid, line('deliveryUnsure')).catch(() => null)
         if (typeof noticeId === 'string' && noticeId.trim()) settle('error')
       } else {
         console.log(`[agent] ${e.message}`)
@@ -461,7 +462,7 @@ function tellUnreadable({ count }) {
   if (Date.now() - unreadableToldAt < 3600000 && count !== 3) return
   unreadableToldAt = Date.now()
   const more = count >= 3 ? '\nזה קורה שוב ושוב, אז כנראה ההצפנה בין הטלפון לשרת התבלבלה. מה שמתקן: וואטסאפ בטלפון ← מכשירים מקושרים ← לנתק את HELPER ולסרוק מחדש מאתר ההגדרות.' : ''
-  wa.send(state.owner.jid, `⚠️ הגיעה ממך הודעה שלא הצלחתי לפתוח (תקלת הצפנה של וואטסאפ). אם לא עניתי על משהו, שלח אותו שוב.${more}`).catch(() => {})
+  wa.send(state.owner.jid, line('unreadable', more)).catch(() => {})
 }
 
 function tellRelease() {
@@ -562,7 +563,7 @@ const cutShort = interruptedJobs()
 const cutTalk = recoverConversation(cutShort)
 if (cutTalk.cutTurn || cutTalk.unsure.length) console.log(`[agent] אחרי הפעלה מחדש: ${cutTalk.cutTurn ? 'תור אחד נקטע, ' : ''}${cutTalk.unsure.length} תוצאות שלא ידוע אם הגיעו`)
 if (cutTalk.unsure.length) outbox.notify(recoveryNotice(cutTalk), true).catch(() => {})
-if (cutShort.length) outbox.notify(`${cutShort.length > 1 ? 'המשימות' : 'המשימה'} ${cutShort.map((j) => `"${j.title}"`).join(', ')} ${cutShort.length > 1 ? 'נקטעו' : 'נקטעה'} כי הופעלתי מחדש. אם עדיין צריך, תבקש שוב.`, true).catch(() => {})
+if (cutShort.length) outbox.notify(line('tasksCut', cutShort.map((j) => `"${j.title}"`).join(', '), cutShort.length > 1), true).catch(() => {})
 
 // WhatsApp cannot report its own outage, so after WHATSAPP_DOWN_ALERT_MIN minutes without it the alert goes out
 // through Discord, and WhatsApp itself says how long it was gone once it is back.
@@ -574,7 +575,7 @@ setInterval(() => {
   if (wa.connectedSince()) {
     if (whatsappDownAlerted) {
       const minutes = Math.round((Date.now() - whatsappDownSince) / 60000)
-      outbox.notify(`וואטסאפ היה מנותק כ-${minutes} דקות וחזר. הודעות שנשלחו לי בזמן הזה אולי לא הגיעו, אז שווה לשלוח שוב את מה שחשוב.`, true).catch(() => {})
+      outbox.notify(line('whatsappBack', minutes), true).catch(() => {})
     }
     whatsappDownSince = 0
     whatsappDownAlerted = false

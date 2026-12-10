@@ -11,6 +11,8 @@ import { sessionEnabled, sessionKeepAlive, isWebtopLoginError, planWebtopLoginNo
 import { googleHomeKeepAlive, isGoogleHomeLoginError, planGoogleHomeLoginNotice, clearGoogleHomeLoginNotice } from './google-home.js'
 import { lessonReminders } from './lessons.js'
 import { costTick } from './metrics.js'
+import { line, voiceLinesOld } from './voice-lines.js'
+import { humanError } from './style.js'
 import { openGaps, clearGaps, proposeSkill } from './skills.js'
 import { learnerBackend, research } from './learner.js'
 import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
@@ -76,7 +78,7 @@ async function tasks(notify, runTask) {
       if (reply) await notify(reply)
     } catch (e) {
       console.log(`[task #${t.id}] ${e.message}`)
-      await notify(`⚠️ המשימה המתוזמנת "${t.instruction.slice(0, 60)}" נכשלה: ${e.message}`)
+      await notify(line('taskFailed', t.instruction.slice(0, 60), voiceLinesOld() ? e.message : humanError(e)))
     }
   }
 }
@@ -86,15 +88,15 @@ async function tasks(notify, runTask) {
 async function track(notify, key, label, error) {
   const h = (state.health[key] ??= { fails: 0, down: false })
   if (!error) {
-    if (h.down) await notify(`✅ ${label} חזר לעבוד. אני ממשיך מאיפה שהפסקתי ואעדכן אם פספסנו משהו.`)
+    if (h.down) await notify(line('serviceBack', label))
     state.health[key] = { fails: 0, down: false, lastOk: Date.now() }
     return
   }
   console.log(`[${key}] ${error.message}`)
   if (++h.fails !== DOWN_AFTER) return
   h.down = true
-  const fix = error.hint || (error.message.includes('npm run google') ? 'צריך לחבר את החשבון מחדש (npm run google).' : 'אני ממשיך לנסות.')
-  await notify(`⚠️ ${label} לא עובד כרגע, אז אני לא רואה משם דברים חדשים. ${fix}`)
+  const fix = error.hint || (error.message.includes('npm run google') ? 'צריך לחבר את החשבון מחדש (npm run google).' : line('serviceDownKeepTrying'))
+  await notify(line('serviceDown', label, fix))
 }
 
 // The signed-in Webtop window is reloaded every few minutes so the session never times out. While it is failing
@@ -182,7 +184,7 @@ async function watchers(notify) {
     if (w.expiresAt && Date.now() > w.expiresAt) {
       state.watchers = state.watchers.filter((x) => x !== w)
       save()
-      await notify(`👀 המעקב "${w.name}" הגיע לסוף התקופה שקבענו וסגרתי אותו. ערך אחרון: ${w.lastValue}.`)
+      await notify(line('watchEnded', w.name, w.lastValue))
       continue
     }
     if (Date.now() - w.lastRun < w.intervalMin * 60000) continue
@@ -190,7 +192,7 @@ async function watchers(notify) {
     try {
       const res = await checkWatcher(w)
       w.lastOk = Date.now()
-      if (w.fails >= 3) await notify(`✅ המעקב "${w.name}" חזר לעבוד.`)
+      if (w.fails >= 3) await notify(line('watchBack', w.name))
       w.fails = 0
       // The page is byte-for-byte what it was last time: nothing to compare, and no model call was spent.
       if (res.unchanged) {
@@ -203,7 +205,7 @@ async function watchers(notify) {
     } catch (e) {
       w.fails = (w.fails || 0) + 1
       console.log(`[watcher #${w.id}] ${e.message}`)
-      if (w.fails === 3) await notify(`⚠️ המעקב "${w.name}" לא עובד כרגע: לא הצלחתי לקרוא את הדף 3 פעמים ברצף. אני ממשיך לנסות ואעדכן כשיחזור.`)
+      if (w.fails === 3) await notify(line('watchStuck', w.name))
     }
     save()
   }

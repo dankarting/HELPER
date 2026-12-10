@@ -10,6 +10,7 @@ import { googleAccounts, googleEnabled } from './google.js'
 import { state, save, newId } from './store.js'
 import { llm, ask, LONG_PATIENCE, Aborted, chatModel, turnModel, CACHE_BREAK } from './llm.js'
 import { polish, humanError } from './style.js'
+import { line } from './voice-lines.js'
 import { recordTurn } from './metrics.js'
 import { activeTools, allTools, toolDefs, domainIsOn } from './tools.js'
 import { pickDomains, routingText, menuLine, domainOf } from './domains.js'
@@ -329,7 +330,7 @@ export function noteDelivered(title, failed = false) {
 export const backgroundDone = ({ external, send }) => async (name, result, error) => {
   if (!result && !error) return
   const failed = !result
-  const text = failed ? `המשימה "${name}" לא הסתיימה: ${humanError(error)}` : `*${name}*\n${result}`
+  const text = failed ? line('jobFailed', name, humanError(error)) : `*${name}*\n${result}`
   if (failed || external) noteBackground(name, text, failed)
   await send(text)
   noteDelivered(name, failed)
@@ -766,7 +767,7 @@ async function closingAnswer(messages, ctx = {}, scaffold = new Set()) {
     turnModel(ctx),
     LONG_PATIENCE
   )
-  const reply = polish(msg.content?.trim() || 'לא הצלחתי לסיים את הבדיקה. נסה לשאול שאלה ממוקדת יותר.')
+  const reply = polish(msg.content?.trim() || line('emptyTurn'))
   messages.push({ role: 'assistant', content: reply })
   return reply
 }

@@ -8,6 +8,7 @@ import { controlHomeDevice } from './google-home.js'
 import { tvPowerOff, tvPowerOn } from './tv-tools.js'
 import { power as pcPowerAction, pcEnabled } from './pc.js'
 import { withDevice, busyText } from './device-lock.js'
+import { line } from './voice-lines.js'
 
 // How long a fast command waits before saying it does not know. The device stays held until the call really ends.
 const FAST_WAIT_MS = 60000
@@ -172,7 +173,7 @@ export function shortReply(out, action) {
   const text = String(out || '')
   if (/שונה בהצלחה/.test(text)) return action === 'on' ? 'דלקו 💡' : 'כבו ⚪'
   if (/כבר (דלוק|כבוי)/.test(text)) return action === 'on' ? 'כבר דלוק' : 'כבר כבוי'
-  return text.split('\n').slice(0, 2).join('\n') || 'בוצע'
+  return text.split('\n').slice(0, 2).join('\n') || line('fastDone')
 }
 
 function labelOf(step) {
@@ -201,14 +202,14 @@ async function runStep(step, { control, screenOff, screenOn, pcPower, waitMs }) 
     const fn = step.action === 'on' ? screenOn : screenOff
     const r = await withDevice('tv', () => fn(), { timeoutMs: waitMs, label: `fast:tv:${step.action}` })
     if (r.busy) return { reply: busyText(r), busy: true }
-    if (r.timedOut) return { reply: step.action === 'on' ? 'המקרן לא ענה בזמן. לא ידוע אם נדלק.' : 'הטלוויזיה לא ענתה בזמן. לא ידוע אם כבתה.' }
+    if (r.timedOut) return { reply: step.action === 'on' ? line('tvNoAnswerOn') : line('tvNoAnswerOff') }
     if (!r.ok) return { reply: r.error?.message || 'לא הצלחתי להגיע לטלוויזיה' }
     return { reply: step.action === 'on' ? 'הדלקתי את המקרן 📺' : 'כיביתי 📺' }
   }
   if (step.type === 'pc') {
     const r = await withDevice('pc', () => pcPower(step.action), { timeoutMs: waitMs, label: `fast:pc:${step.action}` })
     if (r.busy) return { reply: busyText(r), busy: true }
-    if (r.timedOut) return { reply: 'המחשב לא ענה בזמן. לא ידוע אם כבה.' }
+    if (r.timedOut) return { reply: line('pcNoAnswer') }
     if (!r.ok) return { reply: r.error?.hint || r.error?.message || 'לא הצלחתי לכבות את המחשב' }
     return { reply: String(r.value || 'המחשב ייכבה עכשיו') }
   }

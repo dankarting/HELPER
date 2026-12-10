@@ -83,7 +83,7 @@ async function background(result) {
 }
 {
   const r = await background('FAIL: Stremio לא נטען')
-  ok(r.shown.length === 1 && /לא הצלחתי/.test(r.shown[0].args.text), 'FAIL: shown on the TV')
+  ok(r.shown.length === 1 && /לא הצלחתי|לא הלך/.test(r.shown[0].args.text), 'FAIL: shown on the TV')
 }
 
 // 5. An app that is not installed is not "opened": the agent gets the request as before.

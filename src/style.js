@@ -1,6 +1,12 @@
 // The last pass over every reply before it is sent: removes the stock phrases that make a message read like a bot
 // (call-center openers, "anything else?" closers), and turns Markdown the model sometimes writes into WhatsApp
 // formatting. It only trims and reformats; it never rewrites what the reply says. The voice itself is in persona.md.
+//
+// STYLE_GUARD=off keeps only the earlier passes (openers, closers, Markdown, spaced dashes) and turns off the ones
+// added for the Instinct voice (see EXTRA below). Code-written lines are in src/voice-lines.js (VOICE_LINES=old).
+import { line } from './voice-lines.js'
+
+export const styleGuardOn = () => String(process.env.STYLE_GUARD || 'on').toLowerCase() !== 'off'
 
 // Whole openers, at the very start of a reply, with the punctuation after them.
 const OPENERS = [
@@ -21,6 +27,55 @@ const CLOSER = new RegExp(
     ')\\s*[!?.]*\\s*(?:😊|🙂|🙏)?\\s*$',
   'u'
 )
+
+// Added for the Instinct voice, on unless STYLE_GUARD=off. Each pass only removes words; none adds or reorders.
+// Every pattern has a near miss in src/style-selftest.js that must pass untouched.
+const EXTRA_OPENERS = ['בוודאי', 'אשמח לסייע', 'אשמח לסייע לך', 'בשמחה רבה', 'שאלה נהדרת', 'יופי של שאלה', 'שאלה חשובה', 'Great']
+const EXTRA_OPENER = new RegExp(`^(?:${EXTRA_OPENERS.map(escape).join('|')})(?:\\s*[!.,:]+\\s*(?:😊|🙂)?|\\s+(?:😊|🙂))\\s*`, 'u')
+// A first sentence that only repeats his request back ("הבנתי שאתה רוצה ש..."), when something follows it.
+const REPEAT_BACK = /^(?:הבנתי|אני מבין|אני מבינה|אוקיי|אוקי),? ש(?:אתה|את) (?:רוצה|מבקש|מבקשת|מחפש|מחפשת|צריך|צריכה|מתכוון|מתכוונת)(?=[\s,])[^.!?\n]*[.!]\s+(?=\S)/u
+// "להלן ...:" alone on its line, above the content it announces.
+const ANNOUNCE_LINE = /^(?:להלן|הנה להלן)[^\n:]{0,60}:[ \t]*\n+(?=\S)/u
+// "חשוב לציין ש..." at the start of a sentence: the words go, the sentence stays. Only when what follows ש is
+// clearly the start of a clause, so "חשוב לציין שם מלא" is left alone.
+const NOTE_THAT = /(^|[.!?]\s+|\n)(?:חשוב|יש|ראוי|כדאי) לציין,? (?:כי |ש(?=ה|אתה|אני|זה|זו|יש|אין|לא|גם|רק|כל|הוא|היא|הם|הן|ב|ל|מ|כ|\d))/gu
+// A spaced hyphen that joins two clauses in prose (people write a comma there): only when the word after it opens
+// a clause, so a route ("תל אביב - לונדון") or a range keeps its hyphen. Never in list lines ("• כימיה - מבוטל").
+const SPACED_HYPHEN = /([\u05d0-\u05ea]) - (?=(?:אבל|אז|כי|כדאי|זה|זו|יש|אין|לא|רק|גם|ואז|ולכן|לכן|כלומר|בעצם|שווה|עדיף|אני|אתה|הוא|היא)[\s,.])/g
+const LIST_LINE = /^\s*(?:•|\*|\d{1,2}[.)]|[-–])/
+// A cheerful emoji tacked on after something serious (money, a password, a deadline, a failure).
+const SERIOUS = /סיסמ|קוד אימות|תשלום|שילמתי|לשלם|חיוב|חויב|כרטיס אשראי|הונאה|פישינג|חשוד|נכשל|לא עובד|מנותק|דדליין|אין לי אישור שהוגש|עד \d{1,2}:\d{2}/
+const CHEERY_TAIL = /\s*(?:😊|🙂|😄|😁|😉|🤗|✨|🎉|😎|🥳|😃|😀)+\s*$/u
+const EXTRA_CLOSER = new RegExp(
+  '^(?:' +
+    [
+      'אני כאן אם (?:תצטרך|צריך|תרצה)(?: עוד)?(?: משהו| עזרה)?', 'מקווה שעזרתי', 'תרגיש חופשי לשאול(?: עוד)?(?: שאלות)?',
+      'אם יש (?:לך )?(?:עוד )?שאלות(?: נוספות)?,? (?:אני כאן|תשאל|תגיד|אשמח לעזור)', 'אני תמיד כאן(?: בשבילך)?', 'Feel free to ask(?: if you have (?:any )?(?:more )?questions)?',
+    ].join('|') +
+    ')\\s*[!?.]*\\s*(?:😊|🙂|🙏)?\\s*$',
+  'u'
+)
+
+function guardPass(text, { first, last }) {
+  let out = text
+    .split('\n')
+    .map((l) => (LIST_LINE.test(l) ? l : l.replace(SPACED_HYPHEN, '$1, ')))
+    .join('\n')
+    .replace(NOTE_THAT, '$1')
+  if (first) {
+    out = out.replace(EXTRA_OPENER, '')
+    const cut = out.replace(REPEAT_BACK, '')
+    if (cut.trim()) out = cut
+    out = out.replace(ANNOUNCE_LINE, '')
+  }
+  if (last) {
+    const lines = out.replace(/\s+$/, '').split('\n')
+    while (lines.length > 1 && EXTRA_CLOSER.test(lines.at(-1).trim())) lines.pop()
+    out = lines.join('\n')
+    if (SERIOUS.test(out)) out = out.replace(CHEERY_TAIL, '')
+  }
+  return out
+}
 
 function escape(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -56,7 +111,7 @@ function polishProse(text, { first, last }) {
     lines[lines.length - 1] = lines.at(-1).replace(/\s+(?:עוד משהו|צריך עוד משהו|במה עוד אוכל לעזור)\s*\?\s*(?:😊|🙂)?\s*$/u, '')
     out = lines.join('\n')
   }
-  return out
+  return styleGuardOn() ? guardPass(out, { first, last }) : out
 }
 
 export function polish(reply) {
@@ -79,12 +134,12 @@ export function polish(reply) {
 // Messages already written in Hebrew for him pass through.
 export function humanError(e) {
   const msg = String(e?.message || e || '')
-  if (/LLM HTTP (?:5\d\d|429)/.test(msg)) return 'המודל עמוס כרגע ולא ענה. נסה שוב בעוד דקה.'
+  if (/LLM HTTP (?:5\d\d|429)/.test(msg)) return line('errBusy')
   if (/LLM HTTP 40[13]/.test(msg)) return 'המפתח של מודל ה-AI לא עובד (פג או שגוי). אפשר לעדכן אותו באתר ההגדרות, בכרטיס "מודל AI".'
   if (/HTTP \d{3}|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|aborted due to timeout|TimeoutError/i.test(msg))
-    return 'שירות חיצוני לא ענה, אז לא הצלחתי לסיים. נסה שוב בעוד רגע.'
+    return line('errService')
   if (/[\u0590-\u05FF]/.test(msg)) return msg
-  return 'משהו השתבש ולא הצלחתי לסיים. נסה שוב, ואם זה חוזר, תגיד לי מה ביקשת.'
+  return line('errUnknown')
 }
 
 // What still reads like a bot after polishing, for the style check set (src/style-selftest.js).

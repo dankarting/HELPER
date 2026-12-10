@@ -1,6 +1,8 @@
 // Every chat message Naor sends gets an answer. This keeps a small ledger of the messages that went into the queue
 // (id, time, first words) and whether an answer left, so a message that never got one is noticed within minutes:
 // a log line, and one short note to him, instead of silence. Pure: the caller passes the list it keeps in state.
+import { line } from './voice-lines.js'
+
 const KEEP = 50
 
 const clip = (text) => {
@@ -39,12 +41,12 @@ export function overdue(list, { minutes = 5, now = Date.now(), busy = false, act
     return {
       id: e.id,
       text: e.id === active
-        ? `עוד עובד על זה, לוקח יותר זמן מהרגיל. אני כאן.`
+        ? line('stillWorking')
         : e.restarted
-        ? `ההודעה שלך מ-${hhmm(e.at)}${quote} הייתה באמצע טיפול כשהופעלתי מחדש. ייתכן שעניתי עליה וייתכן שלא. אם עדיין צריך, תשלח אותה שוב?`
+        ? line('cutMidAnswer', hhmm(e.at), quote)
         : busy
-        ? `עוד עובד על משהו קודם, ההודעה שלך מ-${hhmm(e.at)}${quote} בתור ואני עונה עליה מיד אחריו.`
-        : `ההודעה שלך מ-${hhmm(e.at)}${quote} נתקעה אצלי ולא עניתי עליה. תשלח אותה שוב?`,
+        ? line('queued', hhmm(e.at), quote)
+        : line('stuck', hhmm(e.at), quote),
     }
   })
 }

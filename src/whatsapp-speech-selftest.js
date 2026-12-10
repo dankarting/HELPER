@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { humanError } from './style.js'
+import { line } from './voice-lines.js'
 import { MAX_WHATSAPP_SPEECH, TEXT_ONLY_SPEECH, WHATSAPP_SPOKEN_NOTE, prepareWhatsAppSpeech, spokenReplySystem, deliverWhatsAppSpeech } from './whatsapp-speech.js'
 
 let passed = 0
@@ -169,7 +170,7 @@ for (const unconfirmed of [null, undefined, '', '   ']) {
   const end = source.indexOf('    } finally {', start)
   const body = source.slice(start + '    } catch (e) {'.length, end)
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
-  const handle = new AsyncFunction('e', 'config', 'wa', 'state', 'humanError', 'settle', 'Aborted', 'ac', body)
+  const handle = new AsyncFunction('e', 'config', 'wa', 'state', 'humanError', 'settle', 'Aborted', 'ac', 'line', body)
   for (const noticeReturn of ['synthetic-notice-id', null, undefined]) {
     let error
     try {
@@ -181,7 +182,7 @@ for (const unconfirmed of [null, undefined, '', '   ']) {
     await handle(error, { whatsappSpokenReplies: true },
       { send: async (_, text) => { events.push(['notice', text]); return noticeReturn } },
       { owner: { jid: 'synthetic' } }, e => { genericCalls++; return humanError(e) },
-      how => events.push(['settle', how]), class Aborted extends Error {}, { signal: { aborted: false } })
+      how => events.push(['settle', how]), class Aborted extends Error {}, { signal: { aborted: false } }, line)
     check(`production outer catch keeps delivery uncertainty scoped (notice=${String(noticeReturn)})`, () => {
       assert.equal(genericCalls, 0)
       assert.equal(events.filter(([kind]) => kind === 'notice').length, 1)
@@ -194,7 +195,7 @@ for (const unconfirmed of [null, undefined, '', '   ']) {
   let genericCalls = 0
   await handle(new Error('generic test failure'), { whatsappSpokenReplies: false },
     { send: async () => 'synthetic-notice-id' }, { owner: { jid: 'synthetic' } },
-    e => { genericCalls++; return humanError(e) }, () => {}, class Aborted extends Error {}, { signal: { aborted: false } })
+    e => { genericCalls++; return humanError(e) }, () => {}, class Aborted extends Error {}, { signal: { aborted: false } }, line)
   check('production generic flag-off error still uses real humanError', () => assert.equal(genericCalls, 1))
 }
 

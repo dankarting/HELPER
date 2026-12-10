@@ -40,6 +40,7 @@ const TESTS = [
   'src/backup-selftest.js',
   'src/backup-archive-selftest.js',
   'src/style-selftest.js',
+  'src/voice-quality-selftest.js',
   'src/answers-selftest.js',
   'src/metrics-selftest.js',
   'src/notice-learning-selftest.js',

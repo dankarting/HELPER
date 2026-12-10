@@ -400,7 +400,7 @@ ok(inflight.strand(wa, { all: true, now }) === 1 && wa.recovery[0].firstSentAt =
 const rs = inbox.received([], 'I', 'מה המצב', now - 10 * 60000)
 rs[0].restarted = true
 const late = inbox.overdue(rs, { minutes: 5, now })
-ok(late.length === 1 && /ייתכן שעניתי/.test(late[0].text) && rs[0].answered === false, 'inbox after restart: maybe answered, not marked answered')
+ok(late.length === 1 && /(?:ייתכן|לא בטוח) שעניתי/.test(late[0].text) && rs[0].answered === false, 'inbox after restart: maybe answered, not marked answered')
 
 // whatsapp.js: listed before it is marked seen, released after the receipt or the end of onMessage, kept on a throw.
 const waSrc = fs.readFileSync(new URL('./whatsapp.js', import.meta.url), 'utf8')
