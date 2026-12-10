@@ -23,17 +23,51 @@ const sleep = (ms, signal) =>
     signal?.addEventListener('abort', () => (clearTimeout(timer), reject(new Aborted())), { once: true })
   })
 
-// The model for conversation turns: the one pinned with /model, else the primary provider, else the strong model
-// (smart mode), else the default.
+// Helper's brain: the model for conversation turns and the agent's plan/act/verify steps, chosen by HELPER_MODEL.
+// A short name is written the way the provider in LLM_BASE_URL spells it (ids checked against OpenRouter's model
+// list and a real call with the server's key, 10 Dec 2026). A full id ("vendor/model" or "claude-...") is used as
+// written. A provider that serves no Claude (OpenAI, Groq, Gemini, local) keeps the old choice, so LLM_MODEL alone
+// works there exactly as before.
+export const DEFAULT_BRAIN = 'sonnet'
+const FAMILIES = { sonnet: 'sonnet', opus: 'opus', haiku: 'haiku' }
+const claudeProvider = () => (/api\.anthropic\.com/i.test(config.llm.baseUrl) ? 'anthropic' : /openrouter\.ai/i.test(config.llm.baseUrl) ? 'openrouter' : '')
+const idFor = (family) => (claudeProvider() === 'anthropic' ? `claude-${family}-5-5` : `anthropic/claude-${family}-5.5`)
+const legacyModel = () => (smartOn() ? config.llm.strongModel : config.llm.model)
+// { model, from, warning }: from is HELPER_MODEL, default or legacy.
+export function brainModel(raw = config.llm.helperModel) {
+  const want = String(raw || '').trim()
+  const key = want.toLowerCase().replace(/^claude[-\s]?/, '').replace(/[-\s]?5[.-]5$/, '')
+  if (key === 'legacy') return { model: legacyModel(), from: 'legacy' }
+  if (want && !FAMILIES[key] && (/^[\w.-]+\/[\w.:-]+$/.test(want) || /^claude-[\w.-]+$/i.test(want))) return { model: want, from: 'HELPER_MODEL' }
+  const warning = want && !FAMILIES[key] ? `HELPER_MODEL="${want}" לא מוכר (sonnet / opus / haiku / מזהה מלא). נשאר על ברירת המחדל.` : ''
+  const family = FAMILIES[key] || DEFAULT_BRAIN
+  const from = FAMILIES[key] ? 'HELPER_MODEL' : 'default'
+  if (!claudeProvider()) {
+    const note = FAMILIES[key] ? `HELPER_MODEL=${want}: הספק ב-LLM_BASE_URL לא מגיש Claude. נשאר על LLM_STRONG_MODEL / LLM_MODEL.` : warning
+    return { model: legacyModel(), from: 'legacy', ...(note && { warning: note }) }
+  }
+  return { model: idFor(family), from, ...(warning && { warning }) }
+}
+
+// The model for conversation turns: the one pinned with /model, else the primary provider, else the brain.
 const primaryOn = () => Boolean(config.llm.primary.apiKey && config.llm.primary.baseUrl && config.llm.primary.model)
 const smartOn = () => Boolean(config.llm.smart && config.llm.strongModel)
-export const chatModel = () => state.modelOverride || (primaryOn() ? config.llm.primary.model : smartOn() ? config.llm.strongModel : config.llm.model)
-// The model for one agent turn: live phone calls stay on LLM_MODEL for a faster answer when the primary provider
-// says so (LLM_PRIMARY_LIVE=false), or in smart mode unless LLM_SMART_LIVE=true.
+export const chatModel = () => state.modelOverride || (primaryOn() ? config.llm.primary.model : brainModel().model || config.llm.model)
+// The model for one agent turn, planning and checking included: the chat model. Live phone calls stay on LLM_MODEL
+// for a faster answer when the primary provider says so (LLM_PRIMARY_LIVE=false), and otherwise unless
+// LLM_SMART_LIVE=true.
 export const turnModel = (ctx) => {
   if (ctx?.source !== 'live' || state.modelOverride) return chatModel()
   if (primaryOn()) return config.llm.primary.live ? config.llm.primary.model : config.llm.model
-  return smartOn() && config.llm.smartLive ? config.llm.strongModel : config.llm.model
+  return config.llm.smartLive || !config.llm.model ? chatModel() : config.llm.model
+}
+// One honest line for the startup log and /status: who answers what.
+export function modelsLine() {
+  const brain = brainModel()
+  const chat = chatModel()
+  const why = state.modelOverride ? '/model' : primaryOn() ? 'LLM_PRIMARY_MODEL' : brain.from
+  const background = config.llm.cheapModel || config.llm.model
+  return `chat: ${chat} | planner: ${turnModel({ source: 'whatsapp' })} (${why}) | live calls: ${turnModel({ source: 'live' })} | background: ${background}`
 }
 
 // Until when each model is out of its per-minute budget, as the provider last reported it.

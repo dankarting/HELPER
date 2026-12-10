@@ -15,7 +15,7 @@ import { prepare, speak } from './media.js'
 import { prepareWhatsAppSpeech, deliverWhatsAppSpeech } from './whatsapp-speech.js'
 import { setLocation, isLiveUpdate } from './location.js'
 import { createOutbox } from './outbox.js'
-import { chatModel, Aborted } from './llm.js'
+import { chatModel, Aborted, modelsLine, brainModel } from './llm.js'
 import { parseCommand } from './commands.js'
 import { fastCommand, fastAction } from './fast-commands.js'
 import { loadUserTools } from './tool-builder.js'
@@ -696,7 +696,8 @@ if (!state.owner) {
   if (state.manualPair) announcePairing()
   else console.log('אחרי סריקת הקוד העוזר יתחבר לבד לצ\'אט שלך עם עצמך ("הודעה לעצמך").')
 }
-console.log(`${config.botName} רץ. מודל: ${config.llm.model} | שליטה במחשב: ${config.computerMode}${bridgeLabel()}`)
+if (brainModel().warning) console.log(`[model] ${brainModel().warning}`)
+console.log(`${config.botName} רץ. מודל: ${modelsLine()} | שליטה במחשב: ${config.computerMode}${bridgeLabel()}`)
 
 // Exit code 3 asks start.bat for an immediate restart, with no crash delay.
 // A message that came in through the bridge (Discord) takes its turn in the same queue as WhatsApp, with the same

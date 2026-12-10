@@ -79,6 +79,9 @@ const build = () => ({
     baseUrl: env('LLM_BASE_URL', 'https://api.openai.com/v1').replace(/\/+$/, ''),
     apiKey: env('LLM_API_KEY'),
     model: env('LLM_MODEL'),
+    // The brain for conversation turns and the agent's planning (src/llm.js brainModel). Empty = Sonnet 5.5.
+    // sonnet / opus / haiku, or a full model id. "legacy" = the old choice (LLM_STRONG_MODEL in smart mode, else LLM_MODEL).
+    helperModel: env('HELPER_MODEL'),
     cheapModel: env('LLM_CHEAP_MODEL'),
     strongModel: env('LLM_STRONG_MODEL'),
     // One model or several, comma-separated, tried in this order when the main one is out of budget or failing.

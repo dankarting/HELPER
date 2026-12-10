@@ -1,6 +1,7 @@
 // Smart mode (src/llm.js): conversation turns think with the strong model and fall back to the fast one, live calls
 // stay fast, and Anthropic models get the fixed part of the instructions from the prompt cache. Plus the persona
 // changes: taste is Helper's to pick, and the notification test goes only into turns where Helper writes first.
+// HELPER_MODEL=legacy here: this file checks the old smart-mode chain (src/model-select-selftest.js checks HELPER_MODEL).
 // Offline: fetch is a stub, no real model is called.
 import assert from 'node:assert/strict'
 process.env.DATA_DIR ||= (await import('node:fs')).mkdtempSync((await import('node:os')).tmpdir() + '/smart-')
@@ -15,7 +16,7 @@ const ok = (name, fn) => Promise.resolve().then(fn).then(() => passed++, (e) => 
 
 Object.assign(config.llm, {
   baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'test', model: 'anthropic/claude-haiku-5.5', strongModel: 'anthropic/claude-sonnet-5.5',
-  cheapModel: '', fallbackModels: [], smart: true, smartLive: false, promptCache: true,
+  cheapModel: '', fallbackModels: [], helperModel: 'legacy', smart: true, smartLive: false, promptCache: true,
   primary: { baseUrl: '', apiKey: '', model: '', live: true }, backup: { baseUrl: '', apiKey: '', model: '' },
 })
 state.modelOverride = ''
