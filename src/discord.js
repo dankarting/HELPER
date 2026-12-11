@@ -1,17 +1,26 @@
 // Discord, built in. HELPER logs in as its own Discord bot and answers its owner in private messages, with the
-// same memory, tools and queue as WhatsApp. It asks Discord only for direct messages (no server channels), so
-// nothing private is ever written where other people can read it.
+// same memory, tools and queue as WhatsApp. On top of that: slash commands and buttons for everything
+// (src/discord-commands.js), server management (src/discord-guild.js) and voice calls (src/discord-voice.js).
+// It never reads server messages (no Message Content or Guild Messages intent), and in a server every answer to the
+// owner is ephemeral, so nothing private is ever written where other people can read it.
 //
 // Turn on: DISCORD_TOKEN (the bot's token from discord.com/developers). The owner is DISCORD_OWNER_ID, or, when
 // that is empty, whoever proves it by typing a code that HELPER sends to the owner's WhatsApp.
 import WebSocket from 'ws'
-import { randomInt } from 'node:crypto'
+import { randomInt, createHash } from 'node:crypto'
 import { config } from './config.js'
 import { state, save } from './store.js'
+import { splitMessage } from './discord-ui.js'
+import { createCommands } from './discord-commands.js'
+import { createVoice } from './discord-voice.js'
+export { splitMessage }
 
 const API = 'https://discord.com/api/v10'
-// DIRECT_MESSAGES only. Discord delivers the text of a DM without the privileged Message Content intent.
-export const INTENTS = 1 << 12
+// GUILDS (servers and their channels, for management), GUILD_VOICE_STATES (who is in which voice room, for calls)
+// and DIRECT_MESSAGES. None is privileged: Discord delivers the text of a DM without Message Content, and slash
+// commands and buttons need no intent at all. Server messages are never received.
+export const INTENT = { GUILDS: 1 << 0, GUILD_VOICE_STATES: 1 << 7, DIRECT_MESSAGES: 1 << 12 }
+export const INTENTS = INTENT.GUILDS | INTENT.GUILD_VOICE_STATES | INTENT.DIRECT_MESSAGES
 // Close codes after which reconnecting cannot help: the setting itself is wrong.
 export const FATAL = {
   4004: 'הטוקן של בוט הדיסקורד שגוי. צריך להעתיק אותו שוב מ-Developer Portal (Bot, Reset Token).',
@@ -24,26 +33,13 @@ export const FATAL = {
 const PAIR_TTL_MS = 10 * 60000
 const PAIR_TRIES = 5
 
-// Discord allows 2000 characters a message. Cut on a line break, then a space, never inside a word if avoidable.
-export function splitMessage(text, max = 1900) {
-  const out = []
-  let rest = String(text || '').trim()
-  while (rest.length > max) {
-    let cut = rest.lastIndexOf('\n', max)
-    if (cut < max / 2) cut = rest.lastIndexOf(' ', max)
-    if (cut < max / 2) cut = max
-    out.push(rest.slice(0, cut).trim())
-    rest = rest.slice(cut).trim()
-  }
-  if (rest) out.push(rest)
-  return out
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // One connection to Discord with one token. ask(text) => reply comes from HELPER's queue; tellOwner(text) writes
 // to the owner on WhatsApp (used for the pairing code). fetchImpl and WebSocketImpl are swapped in by the self-test.
-export function createDiscord({ token, ask, tellOwner = async () => {}, ownerId = () => config.discord.ownerId || state.discordOwnerId || '', fetchImpl = globalThis.fetch, WebSocketImpl = WebSocket, log = (m) => console.log(`[discord] ${m}`), retryBase = 1000 }) {
+// askVoice answers a spoken turn (short, no formatting); design(description) returns the model's server plan as
+// JSON text; voice: { speakMp3, transcribe, canHear, load } for calls (load is swapped in by the self-test).
+export function createDiscord({ token, ask, askVoice = ask, design = null, voice: voiceDeps = null, tellOwner = async () => {}, ownerId = () => config.discord.ownerId || state.discordOwnerId || '', fetchImpl = globalThis.fetch, WebSocketImpl = WebSocket, log = (m) => console.log(`[discord] ${m}`), retryBase = 1000 }) {
   let ws = null
   let seq = null
   let sessionId = null
@@ -59,25 +55,79 @@ export function createDiscord({ token, ask, tellOwner = async () => {}, ownerId 
   let error = ''
   let dmChannel = null
   let pairing = null // { userId, code, until, tries }
+  let appId = ''
   const seen = new Set()
+  const guildNames = new Map()
 
-  async function rest(method, route, body) {
-    for (let i = 0; i < 4; i++) {
-      const r = await fetchImpl(API + route, {
-        method,
-        headers: { Authorization: `Bot ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://github.com/barcohen8112003-cpu/HELPER, 1.0)' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      })
+  // reason goes to the server's audit log, so every change HELPER makes there says who asked for it.
+  async function rest(method, route, body, reason) {
+    // Interaction answers and their follow-ups are signed by the interaction's own token, not the bot's.
+    const hook = /^\/(interactions|webhooks)\//.test(route)
+    for (let i = 0; i < 6; i++) {
+      const headers = { 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://github.com/barcohen8112003-cpu/HELPER, 1.0)' }
+      if (!hook) headers.Authorization = `Bot ${token}`
+      if (reason) headers['X-Audit-Log-Reason'] = encodeURIComponent(String(reason).slice(0, 400))
+      const r = await fetchImpl(API + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
       if (r.status === 429) {
         const j = await r.json().catch(() => ({}))
-        await sleep(Math.min(10, Number(j.retry_after) || 1) * 1000)
+        await sleep(Math.min(30, Number(j.retry_after) || 1) * 1000)
         continue
       }
-      if (r.status === 401) throw Object.assign(new Error(FATAL[4004]), { fatal: true })
-      if (!r.ok) throw new Error(`Discord ${method} ${route.split('/')[1]}: ${r.status}`)
+      if (r.status === 401 && !hook) throw Object.assign(new Error(FATAL[4004]), { fatal: true })
+      if (!r.ok) {
+        const j = await r.json?.().catch(() => null)
+        const why = j?.message ? ` ${String(j.message).slice(0, 120)}` : ''
+        throw Object.assign(new Error(`Discord ${r.status}${why}`), { status: r.status, code: j?.code })
+      }
       return r.status === 204 ? null : r.json().catch(() => null)
     }
     throw new Error('Discord: יותר מדי בקשות, נסה שוב עוד רגע')
+  }
+
+  // Voice needs to send its own packets on this connection (op 4, join/leave a voice room).
+  const sendGateway = (payload) => {
+    if (!ws || ws.readyState !== 1) return false
+    ws.send(JSON.stringify(payload))
+    return true
+  }
+  const voice = voiceDeps
+    ? createVoice({ sendGateway, botId: () => me?.id || '', ownerId, ask: askVoice, speakMp3: voiceDeps.speakMp3, transcribe: voiceDeps.transcribe, canHear: voiceDeps.canHear, load: voiceDeps.load, rest, state, save, log })
+    : null
+  const queueOwnerDm = (text) => {
+    state.discordOutbox = [...(state.discordOutbox || []), { text: String(text).slice(0, 1900), speak: false, at: Date.now() }].slice(-20)
+    save()
+  }
+  const commands = createCommands({ api: { rest }, botId: () => me?.id || '', ownerId, ask, design, voice, state, save, log, notifyOwner: queueOwnerDm })
+
+  // Slash commands are registered once per change of their definitions (Discord limits how often). The full
+  // overwrite also removes commands left on this application by an earlier bot (the old /setup).
+  async function registerCommands() {
+    if (!appId) return
+    const hash = createHash('sha1').update(JSON.stringify(commands.definitions)).digest('hex').slice(0, 16)
+    if (state.discordCommandsHash === `${appId}:${hash}`) return
+    try {
+      await rest('PUT', `/applications/${appId}/commands`, commands.definitions)
+    } catch (e) {
+      // An application without User Install refuses commands offered for personal install. Offer them for
+      // servers and the bot's DMs only.
+      if (e.status !== 400) throw e
+      await rest('PUT', `/applications/${appId}/commands`, commands.definitions.map((c) => ({ ...c, integration_types: [0] })))
+      log('User Install כבוי באפליקציה: הפקודות זמינות בשרתים ובהודעות פרטיות לבוט')
+    }
+    state.discordCommandsHash = `${appId}:${hash}`
+    save()
+    log(`נרשמו ${commands.definitions.length} פקודות סלאש`)
+  }
+  // Server-only commands an earlier bot left on this application in one server. Checked once per server.
+  async function clearOldGuildCommands(guildId) {
+    if (!appId || state.discordGuildCmdsChecked?.[guildId]) return
+    const old = await rest('GET', `/applications/${appId}/guilds/${guildId}/commands`)
+    if (old?.length) {
+      await rest('PUT', `/applications/${appId}/guilds/${guildId}/commands`, [])
+      log(`הוסרו ${old.length} פקודות ישנות משרת ${guildId}`)
+    }
+    state.discordGuildCmdsChecked = { ...(state.discordGuildCmdsChecked || {}), [guildId]: Date.now() }
+    save()
   }
 
   async function sendTo(channelId, text) {
@@ -104,6 +154,8 @@ export function createDiscord({ token, ask, tellOwner = async () => {}, ownerId 
       for (const item of items) {
         await sendTo(channel, item.text)
         sent++
+        // speak=true (send_discord): also said aloud when HELPER is in a call.
+        if (item.speak && voice?.connected()) voice.speak(item.text).catch((e) => log(`voice: ${e.message}`))
       }
     } catch (e) {
       state.discordOutbox = [...items.slice(sent), ...state.discordOutbox].slice(-20)
@@ -222,6 +274,7 @@ export function createDiscord({ token, ask, tellOwner = async () => {}, ownerId 
       sessionId = p.d.session_id
       resumeUrl = p.d.resume_gateway_url
       me = p.d.user
+      appId = p.d.application?.id || me?.id || ''
       ready = true
       retries = 0
       error = ''
@@ -229,11 +282,29 @@ export function createDiscord({ token, ask, tellOwner = async () => {}, ownerId 
       save()
       log(`מחובר כ-${me?.username}. ${ownerId() ? 'עונה לבעלים בהודעות פרטיות.' : 'אין עדיין בעלים: ההודעה הפרטית הראשונה תקבל קוד בוואטסאפ.'}`)
       flushOutbox().catch(() => {})
+      registerCommands().catch((e) => log(`פקודות: ${e.message}`))
     } else if (p.t === 'RESUMED') {
       ready = true
       retries = 0
     } else if (p.t === 'MESSAGE_CREATE') {
       onMessage(p.d).catch((e) => log(`הודעה: ${e.message}`))
+    } else if (p.t === 'INTERACTION_CREATE') {
+      commands.handle(p.d)
+    } else if (p.t === 'GUILD_CREATE') {
+      guildNames.set(p.d.id, p.d.name)
+      voice?.onGuildCreate(p.d)
+      clearOldGuildCommands(p.d.id).catch((e) => log(`פקודות ישנות: ${e.message}`))
+    } else if (p.t === 'GUILD_DELETE') {
+      if (!p.d.unavailable) guildNames.delete(p.d.id)
+      voice?.onGuildDelete(p.d)
+    } else if (p.t === 'CHANNEL_CREATE' || p.t === 'CHANNEL_UPDATE') {
+      voice?.onChannel(p.d)
+    } else if (p.t === 'CHANNEL_DELETE') {
+      voice?.onChannel(p.d, true)
+    } else if (p.t === 'VOICE_STATE_UPDATE') {
+      voice?.onVoiceStateUpdate(p.d)
+    } else if (p.t === 'VOICE_SERVER_UPDATE') {
+      voice?.onVoiceServerUpdate(p.d)
     }
   }
 
@@ -298,10 +369,13 @@ export function createDiscord({ token, ask, tellOwner = async () => {}, ownerId 
   connect().catch(onConnectError)
 
   return {
-    status: () => ({ connected: ready, user: me?.username || '', owner: ownerId(), error }),
+    status: () => ({ connected: ready, user: me?.username || '', owner: ownerId(), error, guilds: guildNames.size, voice: voice?.status() || null, invite: appId ? `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot%20applications.commands&permissions=8&integration_type=0` : '' }),
     flushOutbox,
+    handleInteraction: (i) => commands.handle(i),
+    voice,
     stop() {
       stopped = true
+      voice?.hangup()
       ready = false
       clearInterval(heartbeat)
       clearInterval(outboxTimer)
@@ -318,14 +392,14 @@ export function createDiscord({ token, ask, tellOwner = async () => {}, ownerId 
 // within a few seconds, clearing it disconnects, with no restart.
 let running = null
 let runningToken = ''
-export function startDiscord({ ask, tellOwner }) {
+export function startDiscord({ ask, askVoice, design, voice, tellOwner }) {
   const sync = () => {
     const token = config.discord.token
     if (token === runningToken) return
     running?.stop()
     running = null
     runningToken = token
-    if (token) running = createDiscord({ token, ask, tellOwner })
+    if (token) running = createDiscord({ token, ask, askVoice, design, voice, tellOwner })
   }
   sync()
   setInterval(sync, 10_000).unref()

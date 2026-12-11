@@ -11,11 +11,12 @@ import { startJob, stopJobs, jobsText, listJobs, interruptedJobs } from './jobs.
 import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
 import * as inflight from './inflight.js'
-import { prepare, speak } from './media.js'
+import { prepare, speak, speakMp3, transcribeAudio, canHear } from './media.js'
 import { prepareWhatsAppSpeech, deliverWhatsAppSpeech } from './whatsapp-speech.js'
 import { setLocation, isLiveUpdate } from './location.js'
 import { createOutbox } from './outbox.js'
-import { chatModel, Aborted, modelsLine, brainModel } from './llm.js'
+import { chatModel, Aborted, modelsLine, brainModel, llm } from './llm.js'
+import { DESIGN_PROMPT } from './discord-guild.js'
 import { parseCommand } from './commands.js'
 import { fastCommand, fastAction } from './fast-commands.js'
 import { loadUserTools } from './tool-builder.js'
@@ -808,8 +809,13 @@ const panel = panelCfg.enabled
 if (panel) startPanelServer(panel, panelCfg)
 
 // The built-in Discord bot (src/discord.js). Off while DISCORD_TOKEN is empty. Its pairing code goes to WhatsApp.
+// Slash commands, server management and voice calls ride on the same bot (src/discord-commands.js).
+// A server design gets only the owner's description, never his memory or tools. DISCORD_VOICE=off turns calls off.
 startDiscord({
   ask: (text) => bridgeAsk(text, { voice: false, source: 'discord' }),
+  askVoice: (text) => bridgeAsk(text, { voice: true, source: 'discord-voice' }),
+  design: async (description) => (await llm([{ role: 'system', content: DESIGN_PROMPT }, { role: 'user', content: description }], null, chatModel(), undefined, { max_completion_tokens: 6000 })).content || '',
+  voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav'), canHear },
   tellOwner: (text) => {
     if (!state.owner) throw new Error('וואטסאפ עוד לא מקושר')
     return wa.send(state.owner.jid, text)

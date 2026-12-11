@@ -81,6 +81,7 @@
     "check:scrapling-py": "node scripts/scrapling-py-test.mjs",
     "check:bird": "node src/bird-selftest.js",
     "check:discord": "node src/discord-selftest.js",
+    "check:discord-server": "node src/discord-server-selftest.js",
     "check:instinct": "node src/instinct-selftest.js",
     "check:instinct-continuity": "node src/instinct-continuity-selftest.js",
     "check:inflight": "node src/inflight-selftest.js",
@@ -105,6 +106,7 @@
     "demo:team": "node scripts/team-demo.mjs"
   },
   "dependencies": {
+    "@discordjs/voice": "^0.19.2",
     "@messagebird/sdk": "^0.107.0",
     "@whiskeysockets/baileys": "~6.7.24",
     "imapflow": "^1.0.180",
@@ -113,7 +115,9 @@
     "mailparser": "^3.7.2",
     "mammoth": "^1.13.0",
     "node-ical": "0.20.0",
+    "opusscript": "^0.0.8",
     "pino": "^9.6.0",
+    "prism-media": "^1.3.5",
     "qrcode": "^1.5.4",
     "unpdf": "^1.8.1",
     "ws": "^8.22.0"

@@ -85,6 +85,7 @@ const TESTS = [
   'src/release-notes-selftest.js',
   'src/bird-selftest.js',
   'src/discord-selftest.js',
+  'src/discord-server-selftest.js',
   'src/opendata-selftest.js',
   'src/shopping-selftest.js',
   'src/obscura-selftest.js',

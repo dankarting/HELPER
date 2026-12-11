@@ -74,7 +74,8 @@ const parts = splitMessage(long)
 assert.ok(parts.length > 1 && parts.every((p) => p.length <= 1900)); passed++
 assert.equal(parts.join('\n'), long); passed++
 assert.deepEqual(splitMessage(''), []); passed++
-assert.equal(INTENTS, 4096, 'direct messages only, no privileged intents'); passed++
+assert.equal(INTENTS, 1 | 128 | 4096, 'servers, voice rooms and DMs; nothing privileged, no server messages'); passed++
+assert.equal(INTENTS & ((1 << 1) | (1 << 8) | (1 << 9) | (1 << 15)), 0, 'no members, presences, server messages or message content'); passed++
 
 // 1. Login, identify, heartbeat, and answering the owner (fixed owner id).
 {

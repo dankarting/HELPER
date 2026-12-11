@@ -1,0 +1,309 @@
+// Voice calls with HELPER on Discord. /call puts the bot in the owner's voice channel (or opens a private call room
+// for the two of them), listens to the owner only, turns his speech into text, asks Helper, and answers aloud.
+//
+// Privacy: the bot hears everyone in the room, but only the owner's audio is ever decoded or sent for
+// transcription. Nothing from a call is written to any channel.
+//
+// The audio stack is @discordjs/voice (which also handles Discord's end-to-end voice encryption, DAVE) with
+// opusscript and ffmpeg. It is loaded only when a call starts; without it, everything else still works.
+import { Readable } from 'node:stream'
+
+const ROOM_NAME = '📞 שיחה עם הלפר'
+const MAX_UTTERANCE_S = 30
+const MIN_UTTERANCE_S = 0.5
+const ALONE_CHECKS = 4 // x 30 s: the bot leaves after two minutes without the owner in the room
+const P = { VIEW: 1n << 10n, CONNECT: 1n << 20n, SPEAK: 1n << 21n, VAD: 1n << 25n, STREAM: 1n << 9n, SEND: 1n << 11n, HISTORY: 1n << 16n }
+
+async function defaultLoad() {
+  const voice = await import('@discordjs/voice')
+  const prism = (await import('prism-media')).default
+  return { ...voice, prism }
+}
+
+// 48 kHz stereo 16-bit PCM (what Discord's Opus decodes to) into a 16 kHz mono WAV, small enough to send fast.
+// Averaging three samples is a crude low-pass before dropping two of them; plenty for speech recognition.
+export function toWav16kMono(pcm) {
+  const frames = Math.floor(pcm.length / 4)
+  const n = Math.floor(frames / 3)
+  const out = Buffer.alloc(44 + n * 2)
+  for (let k = 0; k < n; k++) {
+    let sum = 0
+    for (let j = 0; j < 3; j++) {
+      const at = (k * 3 + j) * 4
+      sum += (pcm.readInt16LE(at) + pcm.readInt16LE(at + 2)) / 2
+    }
+    out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sum / 3))), 44 + k * 2)
+  }
+  out.write('RIFF', 0)
+  out.writeUInt32LE(36 + n * 2, 4)
+  out.write('WAVE', 8)
+  out.write('fmt ', 12)
+  out.writeUInt32LE(16, 16)
+  out.writeUInt16LE(1, 20) // PCM
+  out.writeUInt16LE(1, 22) // mono
+  out.writeUInt32LE(16000, 24)
+  out.writeUInt32LE(32000, 28)
+  out.writeUInt16LE(2, 32)
+  out.writeUInt16LE(16, 34)
+  out.write('data', 36)
+  out.writeUInt32LE(n * 2, 40)
+  return out
+}
+
+export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000 }) {
+  const guilds = new Map() // id -> { id, name, channels: Map(id -> { name, type }), voice: Map(userId -> channelId) }
+  const adapters = new Map()
+  let lib = null
+  let libError = ''
+  let call = null // { guildId, channelId, conn, player, capturing, alone, timer }
+  let turns = Promise.resolve()
+
+  async function library() {
+    if (lib) return lib
+    try {
+      lib = await load()
+      libError = ''
+      return lib
+    } catch (e) {
+      libError = 'ספריית הקול לא מותקנת (npm install)'
+      throw new Error(libError)
+    }
+  }
+
+  // ---------- what the gateway tells us ----------
+  function onGuildCreate(d) {
+    if (!d?.id || d.unavailable) return
+    const g = { id: d.id, name: d.name || '', channels: new Map(), voice: new Map() }
+    for (const c of d.channels || []) g.channels.set(c.id, { name: c.name, type: c.type })
+    for (const v of d.voice_states || []) if (v.channel_id) g.voice.set(v.user_id, v.channel_id)
+    guilds.set(d.id, g)
+  }
+  function onGuildDelete(d) {
+    guilds.delete(d?.id)
+    if (call?.guildId === d?.id) hangup()
+  }
+  function onChannel(d, gone = false) {
+    const g = guilds.get(d?.guild_id)
+    if (!g) return
+    if (gone) g.channels.delete(d.id)
+    else g.channels.set(d.id, { name: d.name, type: d.type })
+  }
+  function onVoiceStateUpdate(d) {
+    const g = guilds.get(d.guild_id)
+    if (g) {
+      if (d.channel_id) g.voice.set(d.user_id, d.channel_id)
+      else g.voice.delete(d.user_id)
+    }
+    if (d.user_id === botId()) adapters.get(d.guild_id)?.onVoiceStateUpdate(d)
+    // The owner moved to another room in the same server: the call follows him.
+    if (call && d.user_id === ownerId() && d.guild_id === call.guildId && d.channel_id && d.channel_id !== call.channelId) {
+      join(d.guild_id, d.channel_id, { greet: false }).catch((e) => log(`voice follow: ${e.message}`))
+    }
+  }
+  function onVoiceServerUpdate(d) {
+    adapters.get(d.guild_id)?.onVoiceServerUpdate(d)
+  }
+
+  function adapterFor(guildId) {
+    return (methods) => {
+      adapters.set(guildId, methods)
+      return {
+        sendPayload: (payload) => sendGateway(payload),
+        destroy: () => adapters.delete(guildId),
+      }
+    }
+  }
+
+  const ownerVoice = () => {
+    const owner = ownerId()
+    if (!owner) return null
+    for (const g of guilds.values()) {
+      const channelId = g.voice.get(owner)
+      if (channelId) return { guildId: g.id, channelId }
+    }
+    return null
+  }
+
+  // ---------- the call ----------
+  async function join(guildId, channelId, { greet = true } = {}) {
+    const v = await library()
+    if (call && call.guildId !== guildId) hangup()
+    const conn = v.joinVoiceChannel({ guildId, channelId, adapterCreator: adapterFor(guildId), selfDeaf: false, selfMute: false })
+    try {
+      await v.entersState(conn, v.VoiceConnectionStatus.Ready, 20000)
+    } catch {
+      conn.destroy()
+      if (call?.conn === conn) call = null
+      throw new Error('Discord לא אישר את החיבור לקול תוך 20 שניות (הרשאת Connect/Speak?)')
+    }
+    if (call?.conn === conn) {
+      call.channelId = channelId
+      return call
+    }
+    const player = v.createAudioPlayer({ behaviors: { noSubscriber: v.NoSubscriberBehavior.Pause } })
+    conn.subscribe(player)
+    call = { guildId, channelId, conn, player, capturing: false, alone: 0, timer: null }
+    state.discordCallGuild = guildId
+    save()
+    conn.on('stateChange', (_, next) => {
+      if (next.status === v.VoiceConnectionStatus.Destroyed && call?.conn === conn) cleanup()
+      if (next.status === v.VoiceConnectionStatus.Disconnected) {
+        // Moved or a network blip: give Discord five seconds to reconnect before calling it over.
+        Promise.race([v.entersState(conn, v.VoiceConnectionStatus.Signalling, 5000), v.entersState(conn, v.VoiceConnectionStatus.Connecting, 5000)]).catch(() => conn.destroy())
+      }
+    })
+    if (canHear()) conn.receiver.speaking.on('start', (userId) => onSpeaking(userId))
+    call.timer = setInterval(() => {
+      if (!call) return
+      const here = guilds.get(call.guildId)?.voice.get(ownerId()) === call.channelId
+      call.alone = here ? 0 : call.alone + 1
+      if (call.alone >= ALONE_CHECKS) {
+        log('voice: the owner left, hanging up')
+        hangup()
+      }
+    }, checkEvery)
+    call.timer.unref?.()
+    if (greet) speak(canHear() ? 'היי, אני כאן. מה תרצה?' : 'היי, אני כאן. אני יכול לדבר, אבל עוד לא מוגדר לי זיהוי דיבור.').catch(() => {})
+    log(`voice: joined ${channelId}`)
+    return call
+  }
+
+  function cleanup() {
+    if (!call) return
+    clearInterval(call.timer)
+    try {
+      call.player.stop(true)
+    } catch {}
+    call = null
+  }
+
+  function hangup() {
+    if (!call) return false
+    const conn = call.conn
+    cleanup()
+    try {
+      conn.destroy()
+    } catch {}
+    return true
+  }
+
+  function onSpeaking(userId) {
+    // Only the owner is ever heard. Other people in the room are not decoded, recorded or transcribed.
+    if (!call || userId !== ownerId() || call.capturing) return
+    const v = lib
+    const here = call
+    here.capturing = true
+    // He started talking over Helper: Helper stops and listens.
+    if (here.player.state?.status === v.AudioPlayerStatus.Playing) here.player.stop(true)
+    const opus = here.conn.receiver.subscribe(userId, { end: { behavior: v.EndBehaviorType.AfterSilence, duration: 900 } })
+    const decoder = new v.prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 })
+    const chunks = []
+    let size = 0
+    const max = 48000 * 4 * MAX_UTTERANCE_S
+    decoder.on('data', (c) => {
+      if (size < max) {
+        chunks.push(c)
+        size += c.length
+      }
+    })
+    const done = () => {
+      here.capturing = false
+      const seconds = size / (48000 * 4)
+      if (seconds < MIN_UTTERANCE_S) return
+      const wav = toWav16kMono(Buffer.concat(chunks))
+      turns = turns.then(() => turn(wav)).catch((e) => log(`voice turn: ${e.message}`))
+    }
+    decoder.once('end', done)
+    decoder.once('error', (e) => {
+      here.capturing = false
+      log(`voice decode: ${e.message}`)
+    })
+    opus.pipe(decoder)
+  }
+
+  async function turn(wav) {
+    if (!call) return
+    let text = ''
+    try {
+      text = String((await transcribe(wav)) || '').trim()
+    } catch (e) {
+      log(`voice stt: ${e.message}`)
+      return
+    }
+    if (!text) return
+    const reply = await ask(text)
+    if (reply && call) await speak(reply)
+  }
+
+  async function speak(text) {
+    if (!call) return false
+    const v = await library()
+    const mp3 = await speakMp3(text)
+    if (!mp3 || !call) return false
+    const player = call.player
+    // MP3 goes through ffmpeg into Opus inside @discordjs/voice.
+    player.play(v.createAudioResource(Readable.from([mp3])))
+    try {
+      await v.entersState(player, v.AudioPlayerStatus.Playing, 10000)
+      await v.entersState(player, v.AudioPlayerStatus.Idle, 180000)
+    } catch {}
+    return true
+  }
+
+  // A private room only the owner and the bot can see, made once per server and reused.
+  async function callRoom(guildId) {
+    const g = guilds.get(guildId)
+    for (const [id, c] of g?.channels || []) if (c.type === 2 && c.name === ROOM_NAME) return { channelId: id, created: false }
+    const owner = ownerId()
+    const made = await rest('POST', `/guilds/${guildId}/channels`, {
+      name: ROOM_NAME,
+      type: 2,
+      permission_overwrites: [
+        { id: guildId, type: 0, allow: '0', deny: String(P.VIEW | P.CONNECT) },
+        { id: owner, type: 1, allow: String(P.VIEW | P.CONNECT | P.SPEAK | P.VAD | P.STREAM | P.SEND | P.HISTORY), deny: '0' },
+        { id: botId(), type: 1, allow: String(P.VIEW | P.CONNECT | P.SPEAK | P.SEND), deny: '0' },
+      ],
+    }, 'Helper: private call room for the owner')
+    g?.channels.set(made.id, { name: ROOM_NAME, type: 2 })
+    return { channelId: made.id, created: true }
+  }
+
+  // /call: the given room, else where the owner is, else the private call room in this (or the last) server.
+  async function startCall({ guildId = '', channelId = '' } = {}) {
+    await library()
+    let where = null
+    if (channelId) {
+      const g = [...guilds.values()].find((x) => x.channels.has(channelId))
+      where = { guildId: g?.id || guildId, channelId, created: false }
+    }
+    if (!where) {
+      const mine = ownerVoice()
+      if (mine && (!guildId || mine.guildId === guildId)) where = { ...mine, created: false }
+    }
+    if (!where) {
+      const target = guildId || (guilds.has(state.discordCallGuild) ? state.discordCallGuild : '') || (guilds.size === 1 ? [...guilds.keys()][0] : '')
+      if (!target) throw new Error(guilds.size ? 'תיכנס לערוץ קול באחד השרתים, או תריץ /call מתוך השרת שבו רוצים לדבר' : 'אני לא נמצא באף שרת. צריך להזמין אותי לשרת קודם (/status)')
+      where = { guildId: target, ...(await callRoom(target)) }
+    }
+    if (!where.guildId) throw new Error('לא מצאתי את השרת של הערוץ הזה')
+    await join(where.guildId, where.channelId)
+    return { ...where, listening: canHear(), reason: canHear() ? '' : 'עוד לא מוגדר זיהוי דיבור (STT_MODEL), אז כרגע אני רק מדבר.' }
+  }
+
+  return {
+    onGuildCreate,
+    onGuildDelete,
+    onChannel,
+    onVoiceStateUpdate,
+    onVoiceServerUpdate,
+    call: startCall,
+    hangup,
+    speak: (text) => speak(text),
+    connected: () => Boolean(call),
+    guilds: () => [...guilds.values()].map((g) => ({ id: g.id, name: g.name })),
+    ownerVoice,
+    status: () => ({ available: !libError, reason: libError, guildId: call?.guildId || '', channelId: call?.channelId || '', listening: Boolean(call) && canHear() }),
+    _turn: turn,
+    _speaking: onSpeaking,
+  }
+}

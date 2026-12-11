@@ -20,6 +20,12 @@ const defaults = {
   discordOutbox: [], // { text, speak, at }: messages waiting for the Discord bot to collect and deliver
   bridgeSeenAt: 0, // when the Discord bot last called the bridge
   discordOwnerId: '', // the built-in Discord bot's owner, set by the WhatsApp pairing code (src/discord.js)
+  discordCommandsHash: '', // which slash-command set is registered with Discord, so it is sent only when it changes
+  discordGuildCmdsChecked: {}, // { [guildId]: at }: servers already cleared of an earlier bot's commands
+  discordBackups: {}, // { [guildId]: [snapshot] }: last 5 structure backups per server (src/discord-guild.js)
+  discordSelfRoles: {}, // { [guildId]: [roleId] }: roles members may take with a button
+  discordTickets: {}, // { [guildId]: { staffRoleId, open: { userId: channelId } } }
+  discordCallGuild: '', // the server of the last voice call, where /call from a DM opens the call room
   sentKeys: [], // event keys already announced, so nothing is announced twice
   inbox: [], // { id, text, at, answered, how, alerted }: his last chat messages and whether each got an answer (src/inbox.js)
   lessons: { fetchedAt: 0, week: [] }, // the Webtop timetable: [{ day, lesson, subject, teacher, room, cancelled }]
