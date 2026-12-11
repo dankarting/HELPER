@@ -21,13 +21,12 @@ async function fileText({ buffer, mime = '', name = '' }) {
 
 const ELEVEN = 'https://api.elevenlabs.io/v1'
 
-async function elevenTranscribe({ buffer, mime }) {
+async function elevenTranscribe({ buffer, mime, language = '' }) {
   const form = new FormData()
   form.append('model_id', config.elevenlabs.sttModel)
   form.append('file', new Blob([buffer], { type: mime || 'audio/ogg' }), fileName(mime))
   // A short clip with no language hint is often taken for another language and comes out as nonsense.
-  if (language) form.append('language', language)
-  if (prompt) form.append('prompt', prompt)
+  if (language) form.append('language_code', language)
   const res = await fetch(`${ELEVEN}/speech-to-text`, { method: 'POST', headers: { 'xi-api-key': config.elevenlabs.apiKey }, body: form, signal: AbortSignal.timeout(120000) })
   if (!res.ok) throw new Error(`תמלול נכשל, HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
   return ((await res.json()).text || '').trim()
@@ -105,6 +104,9 @@ async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }) {
   const form = new FormData()
   form.append('model', config.voice.sttModel)
   form.append('file', new Blob([buffer], { type: mime || 'audio/ogg' }), fileName(mime))
+  // A short clip with no language hint is often taken for another language and comes out as nonsense.
+  if (language) form.append('language', language)
+  if (prompt) form.append('prompt', prompt)
   const res = await fetch(config.voice.baseUrl + '/audio/transcriptions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.voice.apiKey}` },
