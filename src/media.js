@@ -25,6 +25,9 @@ async function elevenTranscribe({ buffer, mime }) {
   const form = new FormData()
   form.append('model_id', config.elevenlabs.sttModel)
   form.append('file', new Blob([buffer], { type: mime || 'audio/ogg' }), fileName(mime))
+  // A short clip with no language hint is often taken for another language and comes out as nonsense.
+  if (language) form.append('language', language)
+  if (prompt) form.append('prompt', prompt)
   const res = await fetch(`${ELEVEN}/speech-to-text`, { method: 'POST', headers: { 'xi-api-key': config.elevenlabs.apiKey }, body: form, signal: AbortSignal.timeout(120000) })
   if (!res.ok) throw new Error(`תמלול נכשל, HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
   return ((await res.json()).text || '').trim()
@@ -87,7 +90,7 @@ export const canSpeak = () => {
 const fileName = (mime = '') => (mime.includes('wav') ? 'voice.wav' : mime.includes('mpeg') ? 'voice.mp3' : 'voice.ogg')
 
 // Speech from the HELPER home screen on the TV (a short WAV), as text.
-export const transcribeAudio = (buffer, mime = 'audio/wav') => transcribe({ buffer, mime })
+export const transcribeAudio = (buffer, mime = 'audio/wav', { language = '', prompt = '' } = {}) => transcribe({ buffer, mime, language, prompt })
 
 async function transcribe(media) {
   // STT_MODEL, when set, wins over ElevenLabs for understanding speech: it names a transcription model at the
@@ -97,7 +100,7 @@ async function transcribe(media) {
   return text
 }
 
-async function openaiTranscribe({ buffer, mime }) {
+async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }) {
   if (!config.voice.sttModel) throw new Error('קיבלתי הודעה קולית, אבל תמלול לא מוגדר. צריך למלא STT_MODEL בקובץ .env')
   const form = new FormData()
   form.append('model', config.voice.sttModel)

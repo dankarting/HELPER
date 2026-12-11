@@ -6,13 +6,30 @@
 //
 // The audio stack is @discordjs/voice (which also handles Discord's end-to-end voice encryption, DAVE) with
 // opusscript and ffmpeg. It is loaded only when a call starts; without it, everything else still works.
-import { Readable } from 'node:stream'
+import { Readable, Transform } from 'node:stream'
+import { writeFile } from 'node:fs/promises'
 
 const ROOM_NAME = '📞 שיחה עם הלפר'
 const MAX_UTTERANCE_S = 30
 const MIN_UTTERANCE_S = 0.5
 const ALONE_CHECKS = 4 // x 30 s: the bot leaves after two minutes without the owner in the room
 const P = { VIEW: 1n << 10n, CONNECT: 1n << 20n, SPEAK: 1n << 21n, VAD: 1n << 25n, STREAM: 1n << 9n, SEND: 1n << 11n, HISTORY: 1n << 16n }
+
+// A DAVE (end-to-end) frame that was not decrypted still ends with the protocol's 0xFAFA marker. Fed to the Opus
+// decoder it turns into loud noise, which is exactly what Whisper then "hears". Such frames are dropped and counted.
+export const isDaveFrame = (b) => Buffer.isBuffer(b) && b.length > 2 && b[b.length - 1] === 0xfa && b[b.length - 2] === 0xfa
+
+// Loudness of 16-bit PCM, 0..1 (root mean square). Tells silence, speech and noise apart in the log.
+export function rms(pcm) {
+  const n = Math.floor(pcm.length / 2)
+  if (!n) return 0
+  let sum = 0
+  for (let k = 0; k < n; k += 2) {
+    const x = pcm.readInt16LE(k * 2) / 32768
+    sum += x * x
+  }
+  return Math.sqrt(sum / Math.ceil(n / 2))
+}
 
 async function defaultLoad() {
   const voice = await import('@discordjs/voice')
@@ -50,7 +67,7 @@ export function toWav16kMono(pcm) {
   return out
 }
 
-export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000 }) {
+export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000, debugWav = '' }) {
   const guilds = new Map() // id -> { id, name, channels: Map(id -> { name, type }), voice: Map(userId -> channelId) }
   const adapters = new Map()
   let lib = null
@@ -153,6 +170,12 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       }
     })
     if (canHear()) conn.receiver.speaking.on('start', (userId) => onSpeaking(userId))
+    let lastDebug = 0
+    conn.on('debug', (m) => {
+      if (!/dave|decrypt|transition|epoch/i.test(String(m)) || Date.now() - lastDebug < 2000) return
+      lastDebug = Date.now()
+      log(`voice debug: ${String(m).slice(0, 200)}`)
+    })
     call.timer = setInterval(() => {
       if (!call) return
       const here = guilds.get(call.guildId)?.voice.get(ownerId()) === call.channelId
@@ -209,8 +232,15 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     const done = () => {
       here.capturing = false
       const seconds = size / (48000 * 4)
+      const st = here.stats || { packets: 0, dave: 0 }
+      if (st.dave) log(`voice: ${st.dave}/${st.packets} packets were still end-to-end encrypted (DAVE) and were dropped`)
       if (seconds < MIN_UTTERANCE_S) return
-      const wav = toWav16kMono(Buffer.concat(chunks))
+      const pcm = Buffer.concat(chunks)
+      const wav = toWav16kMono(pcm)
+      const level = rms(pcm)
+      log(`voice: heard ${seconds.toFixed(1)}s, ${st.packets} packets, level ${level.toFixed(3)}`)
+      // The last utterance only, overwritten each time and inside the container: for checking what the bot heard.
+      if (debugWav) writeFile(debugWav, wav).catch(() => {})
       turns = turns.then(() => turn(wav)).catch((e) => log(`voice turn: ${e.message}`))
     }
     decoder.once('end', done)
@@ -218,7 +248,20 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       here.capturing = false
       log(`voice decode: ${e.message}`)
     })
-    opus.pipe(decoder)
+    const stats = { packets: 0, dave: 0 }
+    const filter = new Transform({
+      objectMode: true,
+      transform(packet, _enc, cb) {
+        stats.packets++
+        if (isDaveFrame(packet)) {
+          stats.dave++
+          return cb()
+        }
+        cb(null, packet)
+      },
+    })
+    here.stats = stats
+    opus.pipe(filter).pipe(decoder)
   }
 
   async function turn(wav) {
@@ -230,6 +273,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       log(`voice stt: ${e.message}`)
       return
     }
+    log(`voice: understood "${text.slice(0, 120)}"`)
     if (!text) return
     const reply = await ask(text)
     if (reply && call) await speak(reply)

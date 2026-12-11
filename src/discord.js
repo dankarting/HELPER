@@ -91,7 +91,7 @@ export function createDiscord({ token, ask, askVoice = ask, design = null, voice
     return true
   }
   const voice = voiceDeps
-    ? createVoice({ sendGateway, botId: () => me?.id || '', ownerId, ask: askVoice, speakMp3: voiceDeps.speakMp3, transcribe: voiceDeps.transcribe, canHear: voiceDeps.canHear, load: voiceDeps.load, rest, state, save, log })
+    ? createVoice({ sendGateway, botId: () => me?.id || '', ownerId, ask: askVoice, speakMp3: voiceDeps.speakMp3, transcribe: voiceDeps.transcribe, canHear: voiceDeps.canHear, load: voiceDeps.load, debugWav: voiceDeps.debugWav || '', rest, state, save, log })
     : null
   const queueOwnerDm = (text) => {
     state.discordOutbox = [...(state.discordOutbox || []), { text: String(text).slice(0, 1900), speak: false, at: Date.now() }].slice(-20)

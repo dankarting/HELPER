@@ -188,15 +188,16 @@ export function createCommands({ api, botId, ownerId, ask, design, voice = null,
   async function previewPlan(i, bp, { wipe, title }) {
     const sum = blueprintSummary(bp)
     let warning = ''
-    if (wipe) {
-      const { channels, roles } = await readGuild(api, i.guild_id)
-      warning = `\n\n🧨 **קודם ימחקו ${channels.length} ערוצים ו-${roles.filter((r) => r.id !== i.guild_id && !r.managed).length} תפקידים.** גיבוי נשמר לפני המחיקה (\`/server restore\`).`
-    }
+    // What is in the server now. Without wipe the plan only adds, so a second, red button offers to clear it first.
+    const { channels, roles } = await readGuild(api, i.guild_id)
+    const oldRoles = roles.filter((r) => r.id !== i.guild_id && !r.managed).length
+    if (wipe) warning = `\n\n🧨 **קודם ימחקו ${channels.length} ערוצים ו-${oldRoles} תפקידים.** גיבוי נשמר לפני המחיקה (\`/server restore\`).`
     const id = keep({ kind: 'plan', bp, wipe, by: userOf(i).id })
+    const wipeId = !wipe && channels.length + oldRoles > 0 ? keep({ kind: 'plan', bp, wipe: true, by: userOf(i).id }) : ''
     const body = {
       content: '',
-      embeds: [embed({ title, description: `${bp.about ? bp.about + '\n\n' : ''}${sum.text}`.slice(0, 3800), color: wipe ? COLOR.danger : COLOR.brand, fields: [{ name: 'תפקידים', value: bp.roles.map((r) => r.name).join(' · ') || 'אין', inline: false }, { name: 'סה״כ', value: `${sum.channels} ערוצים, ${sum.roles} תפקידים`, inline: true }], footer: wipe ? '' : 'לא מוחק כלום: רק מוסיף מה שחסר' }), ...(warning ? [embed({ description: warning, color: COLOR.danger })] : [])],
-      components: rows([button(`ok:${id}`, wipe ? 'למחוק ולבנות' : 'לבנות', wipe ? STYLE.danger : STYLE.success, '🏗️'), button(`no:${id}`, 'ביטול', STYLE.secondary, '✖️')]),
+      embeds: [embed({ title, description: `${bp.about ? bp.about + '\n\n' : ''}${sum.text}`.slice(0, 3800), color: wipe ? COLOR.danger : COLOR.brand, fields: [{ name: 'תפקידים', value: bp.roles.map((r) => r.name).join(' · ') || 'אין', inline: false }, { name: 'סה״כ', value: `${sum.channels} ערוצים, ${sum.roles} תפקידים`, inline: true }], footer: wipe ? '' : wipeId ? `"לבנות" רק מוסיף מה שחסר. "למחוק הכל ולבנות" מוחק קודם ${channels.length} ערוצים ו-${oldRoles} תפקידים (עם גיבוי).` : 'לא מוחק כלום: רק מוסיף מה שחסר' }), ...(warning ? [embed({ description: warning, color: COLOR.danger })] : [])],
+      components: rows([button(`ok:${id}`, wipe ? 'למחוק ולבנות' : 'לבנות', wipe ? STYLE.danger : STYLE.success, '🏗️'), ...(wipeId ? [button(`ok:${wipeId}`, 'למחוק הכל ולבנות', STYLE.danger, '🧨')] : []), button(`no:${id}`, 'ביטול', STYLE.secondary, '✖️')]),
     }
     return body
   }

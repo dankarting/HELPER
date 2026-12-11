@@ -815,7 +815,7 @@ startDiscord({
   ask: (text) => bridgeAsk(text, { voice: false, source: 'discord' }),
   askVoice: (text) => bridgeAsk(text, { voice: true, source: 'discord-voice' }),
   design: async (description) => (await llm([{ role: 'system', content: DESIGN_PROMPT }, { role: 'user', content: description }], null, chatModel(), undefined, { max_completion_tokens: 6000 })).content || '',
-  voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav'), canHear },
+  voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav', { language: process.env.DISCORD_STT_LANGUAGE ?? 'he', prompt: 'שיחה בעברית עם העוזר האישי הלפר.' }), canHear, debugWav: '/tmp/helper-last-call.wav' },
   tellOwner: (text) => {
     if (!state.owner) throw new Error('וואטסאפ עוד לא מקושר')
     return wa.send(state.owner.jid, text)
