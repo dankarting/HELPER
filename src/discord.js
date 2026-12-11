@@ -372,6 +372,10 @@ export function createDiscord({ token, ask, askVoice = ask, design = null, voice
     status: () => ({ connected: ready, user: me?.username || '', owner: ownerId(), error, guilds: guildNames.size, voice: voice?.status() || null, invite: appId ? `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot%20applications.commands&permissions=8&integration_type=0` : '' }),
     flushOutbox,
     handleInteraction: (i) => commands.handle(i),
+    // For the discord_server tool (src/discord-tools.js): the same REST client and the servers the bot is in.
+    rest,
+    botId: () => me?.id || '',
+    guilds: () => [...guildNames].map(([id, name]) => ({ id, name })),
     voice,
     stop() {
       stopped = true
@@ -406,3 +410,4 @@ export function startDiscord({ ask, askVoice, design, voice, tellOwner }) {
 }
 
 export const discordStatus = () => (running ? running.status() : null)
+export const discordBot = () => running

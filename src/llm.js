@@ -244,7 +244,10 @@ export async function llmOnce({ messages, tools, model, maxTokens, signal }) {
 // `signal`: an AbortSignal; when it fires the call ends at once with Aborted, whether it is waiting or in flight.
 export async function llm(messages, tools, preferred = chatModel(), patience = PATIENCE, extra = {}, signal) {
   if (!config.llm.apiKey || !preferred) throw new Error('חסר LLM_API_KEY או LLM_MODEL בקובץ .env')
+  // Without a cap, OpenRouter reserves the model's whole output budget (65K tokens) for every call and refuses it with
+  // 402 when the credit left is lower, even for a two-line answer. LLM_MAX_OUTPUT (default 8000) is plenty for a turn.
   const body = { messages, ...extra }
+  body.max_completion_tokens ??= Number(process.env.LLM_MAX_OUTPUT) || 8000
   if (tools?.length) {
     body.tools = tools
     body.tool_choice = 'auto'

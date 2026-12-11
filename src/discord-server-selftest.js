@@ -12,7 +12,7 @@ delete process.env.DISCORD_TOKEN
 delete process.env.DISCORD_OWNER_ID
 const { createCommands, COMMANDS, SHORTCUTS } = await import('./discord-commands.js')
 const { BLUEPRINTS, normalizeBlueprint, parseDesign, blueprintSummary, P, isDangerous, channelName } = await import('./discord-guild.js')
-const { createVoice, toWav16kMono } = await import('./discord-voice.js')
+const { createVoice, toWav16kMono, isRealSpeech, BARGE_IN_FRAMES } = await import('./discord-voice.js')
 const { createDiscord } = await import('./discord.js')
 const { state } = await import('./store.js')
 let passed = 0
@@ -453,15 +453,31 @@ for (const [key, raw] of Object.entries(BLUEPRINTS)) {
       return conn
     },
     entersState: async (x) => x,
-    createAudioPlayer: () => ({ state: { status: 'idle' }, play: (r) => log.plays.push(r), stop: () => (log.stops = (log.stops || 0) + 1) }),
+    createAudioPlayer: () => (log.player = { state: { status: 'idle' }, play: (r) => log.plays.push(r), stop: () => (log.stops = (log.stops || 0) + 1) }),
     createAudioResource: (stream) => ({ stream }),
     prism: { opus: { Decoder: class extends PassThrough {} } },
   }
   const heard = []
   const spoken = []
+  let sttSays = 'מה השעה'
+  // 20 ms frames of 48 kHz stereo PCM, as Discord's decoder hands them over: a tone at the given loudness.
+  const frames = (count, amp) => Array.from({ length: count }, () => {
+    const f = Buffer.alloc(3840)
+    for (let i = 0; i < 960; i++) {
+      const x = Math.round(amp * 32767 * Math.sin((2 * Math.PI * 220 * i) / 48000))
+      f.writeInt16LE(x, i * 4)
+      f.writeInt16LE(x, i * 4 + 2)
+    }
+    return f
+  })
+  const talk = async (list) => {
+    for (const f of list) log.stream.write(f)
+    log.stream.end()
+    await wait(20)
+  }
   const st = {}
   const s = fakeServer()
-  const v = createVoice({ sendGateway: (p) => (log.sent.push(p), true), botId: () => 'bot', ownerId: () => OWNER, ask: async (t) => (heard.push(t), 'תשובה קולית'), speakMp3: async (t) => (spoken.push(t), Buffer.from('mp3')), transcribe: async (w) => (w.readUInt32LE(24) === 16000 ? 'מה השעה' : ''), rest: s.api.rest, state: st, load: async () => lib, checkEvery: 20 })
+  const v = createVoice({ sendGateway: (p) => (log.sent.push(p), true), botId: () => 'bot', ownerId: () => OWNER, ask: async (t) => (heard.push(t), 'תשובה קולית'), speakMp3: async (t) => (spoken.push(t), Buffer.from('mp3')), transcribe: async (w) => (w.readUInt32LE(24) === 16000 ? sttSays : ''), rest: s.api.rest, state: st, load: async () => lib, checkEvery: 20 })
   v.onGuildCreate({ id: G, name: 'שרת', channels: [{ id: 'vc1', name: 'לאונג׳', type: 2 }], voice_states: [{ user_id: OWNER, channel_id: 'vc1' }] })
   const where = await v.call({})
   eq([where.guildId, where.channelId, where.created], [G, 'vc1', false], 'joins the owner where he is')
@@ -477,15 +493,39 @@ for (const [key, raw] of Object.entries(BLUEPRINTS)) {
   // The owner talks for a second: transcribed, answered, spoken.
   log.conn.receiver.speaking.emit('start', OWNER)
   eq(log.subs, [OWNER])
-  log.stream.end(Buffer.alloc(48000 * 4))
+  await talk(frames(50, 0.2)) // one second of clear speech
   for (let i = 0; i < 50 && !spoken.includes('תשובה קולית'); i++) await wait(5)
   eq(heard, ['מה השעה'], 'speech becomes a turn')
   ok(spoken.includes('תשובה קולית') && log.plays.length >= 2, 'the answer is said aloud')
   // A cough is ignored.
   log.conn.receiver.speaking.emit('start', OWNER)
-  log.stream.end(Buffer.alloc(4800))
-  await wait(20)
+  await talk(frames(5, 0.2))
   eq(heard.length, 1, 'very short sounds are ignored')
+  // A key press or breathing: long enough, but quiet. Not sent for transcription, and Helper is not interrupted.
+  log.player.state.status = 'playing'
+  const stops = log.stops || 0
+  log.conn.receiver.speaking.emit('start', OWNER)
+  await talk(frames(60, 0.001))
+  eq(heard.length, 1, 'quiet sound is not a turn')
+  eq(log.stops || 0, stops, 'quiet sound does not cut Helper off')
+  // A short loud noise (a clap) does not cut Helper off either; real speech over Helper does.
+  log.conn.receiver.speaking.emit('start', OWNER)
+  await talk(frames(BARGE_IN_FRAMES - 5, 0.3))
+  eq(log.stops || 0, stops, 'a short sound does not interrupt')
+  log.conn.receiver.speaking.emit('start', OWNER)
+  await talk(frames(BARGE_IN_FRAMES + 10, 0.2))
+  eq(log.stops, stops + 1, 'talking over Helper for half a second stops it')
+  log.player.state.status = 'idle'
+  await wait(30)
+  // What speech-to-text writes for a sound is not a turn.
+  const turns = heard.length
+  sttSays = '[צליל של לחיצה על מקש במקלדת]'
+  log.conn.receiver.speaking.emit('start', OWNER)
+  await talk(frames(50, 0.2))
+  await wait(20)
+  eq(heard.length, turns, 'a "[sound]" transcript is ignored')
+  sttSays = 'מה השעה'
+  ok(!isRealSpeech('(רעש)') && !isRealSpeech('♪ ♪') && !isRealSpeech('...') && isRealSpeech('תדליק אור'), 'real speech vs sound labels')
   // The owner moves rooms: the call follows.
   v.onVoiceStateUpdate({ guild_id: G, user_id: OWNER, channel_id: 'vc2' })
   await wait(5)
@@ -582,6 +622,38 @@ for (const [key, raw] of Object.entries(BLUEPRINTS)) {
   ok(decodeURIComponent(calls.find((c) => c.route === '/channels/c1').headers['X-Audit-Log-Reason']).includes('Helper'), 'audit-log reason sent')
   ok(bot.status().invite.includes('client_id=app'), 'invite link in status')
   bot.stop()
+}
+
+// ---------- 11. discord_server: Helper's own tool, from a call, a DM or WhatsApp ----------
+{
+  const { createDiscordTools } = await import('./discord-tools.js')
+  const { DOMAINS } = await import('./domains.js')
+  const s = fakeServer()
+  const bot = { status: () => ({ connected: true }), rest: s.api.rest, botId: () => 'bot', guilds: () => [{ id: G, name: 'שרת בדיקה' }] }
+  const [tool] = createDiscordTools({ bot: () => bot, design: async () => JSON.stringify({ categories: [{ name: 'כללי', channels: [{ name: 'צ׳אט' }] }] }) })
+  ok(tool.enabled(), 'available while the bot is connected')
+  ok(/use_computer/.test(tool.description), 'tells the model not to click around for Discord')
+  ok(DOMAINS.find((d) => d.id === 'discord').words.test('תסדר לי את הדיסקורד'), 'a Discord request gets this tool')
+  const asked = []
+  const no = { confirm: async (t) => (asked.push(t), false) }
+  const yes = { confirm: async (t) => (asked.push(t), true) }
+  ok(/general/.test(await tool.run({ action: 'overview' }, no)), 'overview lists channels')
+  const r1 = await tool.run({ action: 'build', template: 'friends', wipe: true }, no)
+  ok(/לא אישר/.test(r1) && /יימחקו 2 ערוצים/.test(asked.at(-1)), 'a wipe asks first, with counts')
+  ok(!s.calls.some((c) => c.method !== 'GET'), 'declined: nothing touched')
+  const r2 = await tool.run({ action: 'build', template: 'friends', wipe: true }, yes)
+  ok(/נמחקו/.test(r2) && !s.channels.some((c) => c.name === 'general') && s.channels.some((c) => c.name === '💬・כללי'), 'approved: wiped and rebuilt')
+  const before = s.calls.filter((c) => c.method === 'DELETE').length
+  await tool.run({ action: 'delete_channel', channel: 'כללי' }, no)
+  eq(s.calls.filter((c) => c.method === 'DELETE').length, before, 'deleting a channel needs approval')
+  await tool.run({ action: 'create_channel', name: 'Movie Night', type: 'voice' }, no)
+  ok(s.channels.some((c) => c.name === 'Movie Night' && c.type === 2), 'creating a channel just happens')
+  await tool.run({ action: 'build', description: 'שרת קטן' }, no)
+  ok(s.channels.some((c) => c.name === 'צ׳אט'), 'build from a description, without wipe, no approval needed')
+  await tool.run({ action: 'announce', channel: 'כללי', text: 'שלום לכולם' }, no)
+  ok(s.messages.at(-1).body.allowed_mentions.parse.length === 0, 'announcements ping nobody')
+  const off = createDiscordTools({ bot: () => null })[0]
+  ok(!off.enabled(), 'hidden when the bot is off')
 }
 
 console.log(`discord server selftest: ${passed} passed`)

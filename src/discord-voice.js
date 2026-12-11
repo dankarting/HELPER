@@ -12,6 +12,20 @@ import { writeFile } from 'node:fs/promises'
 const ROOM_NAME = '📞 שיחה עם הלפר'
 const MAX_UTTERANCE_S = 30
 const MIN_UTTERANCE_S = 0.5
+// Discord says "speaking" on any sound from the mic: a key press, a breath, a chair. Real speech is louder than
+// SPEECH_LEVEL (RMS) for a while. Helper is interrupted only after BARGE_IN_FRAMES loud 20 ms frames (0.5 s), and an
+// utterance with fewer than MIN_SPEECH_FRAMES loud frames (0.3 s) is not sent for transcription at all.
+export const SPEECH_LEVEL = 0.02
+export const BARGE_IN_FRAMES = 25
+export const MIN_SPEECH_FRAMES = 15
+// A pause this long ends the sentence. Shorter pauses (thinking mid-sentence) stay in the same utterance.
+const END_SILENCE_MS = 1200
+
+// What speech-to-text writes for a sound that is not words: "[צליל של מקלדת]", "(רעש)", "♪". Not a turn.
+export function isRealSpeech(text) {
+  const words = String(text || '').replace(/\[[^\]]*\]|\([^)]*\)|<[^>]*>|[♪*]/g, ' ').replace(/[^\p{L}\p{N}]+/gu, '')
+  return words.length >= 2
+}
 const ALONE_CHECKS = 4 // x 30 s: the bot leaves after two minutes without the owner in the room
 const P = { VIEW: 1n << 10n, CONNECT: 1n << 20n, SPEAK: 1n << 21n, VAD: 1n << 25n, STREAM: 1n << 9n, SEND: 1n << 11n, HISTORY: 1n << 16n }
 
@@ -216,18 +230,20 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     const v = lib
     const here = call
     here.capturing = true
-    // He started talking over Helper: Helper stops and listens.
-    if (here.player.state?.status === v.AudioPlayerStatus.Playing) here.player.stop(true)
-    const opus = here.conn.receiver.subscribe(userId, { end: { behavior: v.EndBehaviorType.AfterSilence, duration: 900 } })
+    const opus = here.conn.receiver.subscribe(userId, { end: { behavior: v.EndBehaviorType.AfterSilence, duration: END_SILENCE_MS } })
     const decoder = new v.prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 })
     const chunks = []
     let size = 0
     const max = 48000 * 4 * MAX_UTTERANCE_S
+    let loud = 0
     decoder.on('data', (c) => {
       if (size < max) {
         chunks.push(c)
         size += c.length
       }
+      if (rms(c) >= SPEECH_LEVEL) loud++
+      // He is really talking over Helper (not a click or a breath): Helper stops and listens.
+      if (loud === BARGE_IN_FRAMES && here.player.state?.status === v.AudioPlayerStatus.Playing) here.player.stop(true)
     })
     const done = () => {
       here.capturing = false
@@ -235,6 +251,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       const st = here.stats || { packets: 0, dave: 0 }
       if (st.dave) log(`voice: ${st.dave}/${st.packets} packets were still end-to-end encrypted (DAVE) and were dropped`)
       if (seconds < MIN_UTTERANCE_S) return
+      if (loud < MIN_SPEECH_FRAMES) return log(`voice: ignored ${seconds.toFixed(1)}s of quiet sound (no speech)`)
       const pcm = Buffer.concat(chunks)
       const wav = toWav16kMono(pcm)
       const level = rms(pcm)
@@ -274,7 +291,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       return
     }
     log(`voice: understood "${text.slice(0, 120)}"`)
-    if (!text) return
+    if (!isRealSpeech(text)) return
     const reply = await ask(text)
     if (reply && call) await speak(reply)
   }
