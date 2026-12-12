@@ -63,6 +63,7 @@ import { createExecutor } from './panel-execute.js'
 import { panelContext } from './panel-scopes.js'
 import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat, recoverInstinct, flushInstinctRecovery, instinctRecoveryPending, reconcileInstinctRecovery } from './instinct.js'
 import { workReaction } from './work-reaction.js'
+import { createBurst, joinTexts } from './burst.js'
 import { approvalScope, preApproved, remember, parseAnswer, answerHint, toolLabel, trustCommand, noteOutcome } from './approvals.js'
 
 if (!config.llm.apiKey || !config.llm.model) {
@@ -130,6 +131,7 @@ process.on('unhandledRejection', (e) => console.log(`[error] ${e?.message || e}`
 
 const CONFIRM_TIMEOUT = 5 * 60000
 const LATE_NOTE = 120
+const burst = createBurst({ quietMs: config.whatsappGatherMs })
 const APPROVE = ['👍', '✅', '❤️', '👌']
 const DENY = ['👎', '❌']
 const EXAMPLES = `*דברים לנסות*
@@ -345,12 +347,21 @@ const wa = await startWhatsApp(async (m) => {
   // The durable receipt: saved before the message is handed to the queue, and only then out of the in-flight list.
   save()
   m.receipt?.()
+  // Messages he writes in a row are answered once, together (src/burst.js). Photos, voice notes and late messages
+  // are answered alone. The other messages of a joined turn are settled when it starts.
+  let joined = []
   const settle = (how) => {
-    state.inbox = inbox.answered(state.inbox || [], msgId, how)
+    for (const id of [msgId, ...joined]) state.inbox = inbox.answered(state.inbox || [], id, how)
     save()
   }
+  const item = burst.add({ text, msgId, group: epoch, joinable: Boolean(text) && !m.hasMedia && !m.location && !(m.lateSeconds > LATE_NOTE) })
   queue = queue.then(async () => {
-    if (epoch !== stopEpoch) return settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
+    if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
+    const group = await burst.take(item)
+    if (!group) return // answered together with an earlier message
+    if (epoch !== stopEpoch) return settle('stopped')
+    joined = group.slice(1).map((g) => g.msgId).filter(Boolean)
+    const turnText = joinTexts(group)
     const ac = new AbortController()
     let finish
     activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId }
@@ -364,7 +375,7 @@ const wa = await startWhatsApp(async (m) => {
     const work = workReaction({ mode: config.whatsappWorkReaction, react: (emoji) => wa.react(state.owner.jid, m.key, emoji) })
     const react = (emoji) => (work.yield(), (reacted = true), wa.react(state.owner.jid, m.key, emoji))
     try {
-      const input = await prepare({ text, media: await m.getMedia() })
+      const input = await prepare({ text: turnText, media: await m.getMedia() })
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
       if (m.lateSeconds > LATE_NOTE) input.text = `[ההודעה הזאת נכתבה לפני ${Math.round(m.lateSeconds / 60)} דקות, כשהיית כבוי. אתה עונה עליה באיחור - אמור זאת בקצרה, ובדוק אם היא עדיין רלוונטית.]\n${input.text}`
       const wantsVoice = input.voice || state.voiceMode === 'always'

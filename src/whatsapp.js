@@ -53,7 +53,7 @@ export function pairingNumber(raw) {
   return d.length >= 10 && d.length <= 15 ? d : ''
 }
 
-// onMessage({ jids, fromMe, selfChat, key, lateSeconds, text, getMedia, reaction?, location? })
+// onMessage({ jids, fromMe, selfChat, key, lateSeconds, text, getMedia, hasMedia, reaction?, location? })
 // onReady({ jid, lid }): the linked account's own ids, each time the connection opens.
 // onGroup({ group, id, sender, senderName, at, text, fromMe }): a text message in a group, for src/groups.js. Read only.
 // groupName(jid) / setGroupName(jid, name): the group's subject, looked up once and kept there.
@@ -437,7 +437,7 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
           return { kind: content.imageMessage ? 'image' : content.audioMessage ? 'audio' : 'file', buffer, mime: part.mimetype || '', name: part.fileName || '' }
         }
-        run({ ...base(), text, getMedia, ...(location && { location }) })
+        run({ ...base(), text, getMedia, hasMedia: Boolean(part), ...(location && { location }) })
       }
     })
   }

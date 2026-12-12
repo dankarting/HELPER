@@ -160,6 +160,8 @@ const build = () => ({
   // The reaction on his message while Helper works: slow = a thinking face only when it takes a while, then off;
   // always = the old 🤔 then ✅ on every message; off = none (src/work-reaction.js).
   whatsappWorkReaction: env('WHATSAPP_WORK_REACTION', 'slow').toLowerCase(),
+  // Messages he sends in a row within this many ms are answered once, together (src/burst.js). 0 = each alone.
+  whatsappGatherMs: Math.min(5000, Math.max(0, Number(env('WHATSAPP_GATHER_MS', '1500')) || 0)),
   // Speech can live on a different provider than the chat model; it defaults to the same one.
   voice: {
     baseUrl: (env('VOICE_BASE_URL') || env('LLM_BASE_URL', 'https://api.openai.com/v1')).replace(/\/+$/, ''),
