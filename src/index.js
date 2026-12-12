@@ -489,8 +489,19 @@ function tellUnreadable({ count }) {
   wa.send(state.owner.jid, line('unreadable', more)).catch(() => {})
 }
 
+// A deploy at night waits for the morning: one note then for everything that changed (src/release-notes.js).
+let releaseLater = null
 function tellRelease() {
-  announceRelease({ send: (text) => wa.send(state.owner.jid, text) }).catch((e) => console.log(`[release] ${e.message}`))
+  announceRelease({ send: (text) => wa.send(state.owner.jid, text), quiet: () => inQuietHours() })
+    .then((r) => {
+      if (r?.reason !== 'quiet' || releaseLater) return
+      releaseLater = setTimeout(() => {
+        releaseLater = null
+        if (state.owner) tellRelease()
+      }, 15 * 60000)
+      releaseLater.unref?.()
+    })
+    .catch((e) => console.log(`[release] ${e.message}`))
 }
 
 const sendMedia = (media) => wa.sendMedia(state.owner.jid, media)

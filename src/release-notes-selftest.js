@@ -43,6 +43,9 @@ ok(r.reason === 'off' && sent.length === 0 && !fs.existsSync(file), 'UPDATE_NOTE
 r = await notes.announceRelease({ send: async (t) => sent.push(t), info: { sha: 'unknown', commits: [] }, file, enabled: true })
 ok(r.reason === 'no-sha' && sent.length === 0, 'an unknown sha stays quiet')
 
+r = await notes.announceRelease({ send: async (t) => sent.push(t), info, file, enabled: true, quiet: () => true })
+ok(r.reason === 'quiet' && sent.length === 0 && !fs.existsSync(file), 'a deploy in quiet hours sends nothing and marks nothing, so the morning note covers it')
+
 let asked = ''
 const ask = async (system, user) => {
   asked = user

@@ -72,13 +72,16 @@ const SYSTEM = `אתה כותב לנאור הודעת וואטסאפ קצרה ב
 // send(text) => Promise. ask(system, user) => Promise<string>, optional.
 // Marks the sha only after a successful send. A crash between send and the mark can retry,
 // but only MAX_ATTEMPTS times, so a restart loop cannot keep messaging him.
-export async function announceRelease({ send, ask, info, file = stateFile(), enabled = config.updateNotes } = {}) {
+// quiet() => true while it is night (quiet hours): nothing is sent or marked, so the next try, after quiet hours,
+// sums up every deploy since the last note in one message instead of one message per deploy at night.
+export async function announceRelease({ send, ask, info, file = stateFile(), enabled = config.updateNotes, quiet } = {}) {
   if (!enabled) return { sent: false, reason: 'off' }
   const build = info || readBuildInfo()
   const sha = String(build.sha || '')
   if (!sha || sha === 'unknown') return { sent: false, reason: 'no-sha' }
   const prev = readState(file)
   if (prev?.sha === sha && prev.announced) return { sent: false, reason: 'same' }
+  if (quiet?.()) return { sent: false, reason: 'quiet' }
   const attempts = prev?.sha === sha ? Number(prev.attempts) || 0 : 0
   if (attempts >= MAX_ATTEMPTS) return { sent: false, reason: 'gave-up' }
   const nextAttempts = attempts + 1
