@@ -153,7 +153,7 @@ ok(!panelConfig({}).enabled && panelConfig({}).listen === '127.0.0.1' && panelCo
   const a = panel.issue({ label: 'לפטופ' })
   const b = panel.issue({ label: 'לקוח' })
   const raw = fs.readFileSync(path.join(DIR, 'panel.json'), 'utf8')
-  ok(!raw.includes(a.secret) && !raw.includes(a.secret.split('_').pop()) && raw.includes('"hash"'), 'only a hash of the secret is on disk')
+  ok(!raw.includes(a.secret) && !raw.includes(a.secret.slice(`hpn_${a.id}_`.length)) && raw.includes('"hash"'), 'only a hash of the secret is on disk')
   ok(JSON.stringify(a.scopes) === JSON.stringify(['status', 'ask:read']), 'a new credential is read-only')
   const noCsrf = await req(port, 'POST', '/panel/api/login', { headers: { Origin: t.ORIGIN }, body: { credential: a.secret } })
   ok(noCsrf.status === 403, 'login without the page CSRF value is 403')
