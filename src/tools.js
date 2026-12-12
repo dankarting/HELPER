@@ -65,6 +65,7 @@ import { instinctTool, instinctChatTool } from './instinct.js'
 import { crewTool } from './crew.js'
 import { loopTool } from './proactive.js'
 import { birdEnabled, sendWhatsAppTemplate, sendWhatsAppText, toE164, templateParams } from './bird.js'
+import { spokenWhen } from './when-text.js'
 
 // The Discord bot counts as linked once it has called the bridge within the last day.
 const discordLinked = () => Date.now() - (state.bridgeSeenAt || 0) < 24 * 3600000
@@ -115,11 +116,13 @@ export const tools = [
     run({ text, when, repeat = 'none' }) {
       const at = new Date(when)
       if (isNaN(at)) return 'זמן לא תקין, נדרש YYYY-MM-DDTHH:MM'
-      if (repeat === 'none' && at < new Date()) return 'הזמן הזה כבר עבר'
+      if (repeat === 'none' && at < new Date())
+        return `הזמן הזה כבר עבר (עכשיו ${spokenWhen(new Date())}). אם הוא לא אמר תאריך, קבע לפעם הבאה שהשעה הזאת מגיעה ואמור לו מתי, בלי לשאול.`
       const id = newId()
       state.reminders.push({ id, text, at: at.toISOString(), repeat })
       save()
-      return `תזכורת #${id} נקבעה ל-${at.toLocaleString('he-IL')}`
+      const every = repeat === 'daily' ? ', וחוזרת כל יום' : repeat === 'weekly' ? ', וחוזרת כל שבוע' : ''
+      return `נקבעה ל${spokenWhen(at)}${every}. (מזהה ${id}, רק לביטול. לא לכתוב לו אותו.)`
     },
   },
   {
@@ -127,7 +130,7 @@ export const tools = [
     description: 'מציג את כל התזכורות הפעילות.',
     parameters: obj({}),
     run() {
-      return JSON.stringify(state.reminders.map((r) => ({ ...r, at: new Date(r.at).toLocaleString('he-IL') })))
+      return JSON.stringify(state.reminders.map((r) => ({ ...r, at: new Date(r.at).toLocaleString('he-IL'), when: spokenWhen(r.at) })))
     },
   },
   {
@@ -161,7 +164,8 @@ export const tools = [
       const id = newId()
       state.tasks.push({ id, instruction, at: at.toISOString(), repeat })
       save()
-      return `משימה #${id} נקבעה ל-${at.toLocaleString('he-IL')}${repeat !== 'none' ? ` (${repeat})` : ''}`
+      const every = repeat === 'daily' ? ', וחוזרת כל יום' : repeat === 'weekly' ? ', וחוזרת כל שבוע' : ''
+      return `המשימה תרוץ ${spokenWhen(at)}${every}. (מזהה ${id}, רק לביטול. לא לכתוב לו אותו.)`
     },
   },
   {

@@ -10,6 +10,7 @@ import { config, DATA_DIR, saveSettings } from './config.js'
 import { state } from './store.js'
 import { activeTools } from './tools.js'
 import { sessionEnabled, readSessionPage } from './session.js'
+import { spokenWhen } from './when-text.js'
 
 const API = 'https://api.elevenlabs.io/v1'
 const TOOLS_FILE = path.join(DATA_DIR, 'voice-tools.json')
@@ -68,7 +69,7 @@ const reuse = (name) => (args) => {
 
 const handlers = {
   get_agenda() {
-    const reminders = state.reminders.map((r) => `${r.text} (${new Date(r.at).toLocaleString('he-IL')})`)
+    const reminders = state.reminders.map((r) => `${r.text} (${spokenWhen(r.at)})`)
     const open = state.homework.open.slice(0, 10).map((w) => `${w.title} (${w.course}), הגשה ${w.due}`)
     return `תזכורות: ${reminders.join('; ') || 'אין'}. מטלות שאין אישור שהוגשו: ${open.join('; ') || 'אין'}.`
   },

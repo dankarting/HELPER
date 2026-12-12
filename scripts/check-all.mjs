@@ -24,6 +24,7 @@ const TESTS = [
   'src/burst-selftest.js',
   'src/thanks-selftest.js',
   'src/sent-notes-selftest.js',
+  'src/when-text-selftest.js',
   'src/learning-selftest.js',
   'src/audit-selftest.js',
   'src/fast-commands-selftest.js',
