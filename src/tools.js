@@ -572,10 +572,10 @@ ${await askGemini(question)}`
   },
   {
     name: 'get_jewish_calendar',
-    description: 'לוח שנה עברי, זמני כניסת ויציאת שבת, פרשת השבוע, חגים ותאריכים עבריים לפי עיר (ברירת מחדל ירושלים). ל"מתי נכנסת שבת?", "מה פרשת השבוע?", "מה התאריך העברי היום?".',
-    parameters: obj({ city: str('שם העיר בישראל (ברירת מחדל: ירושלים)') }, []),
-    async run({ city = 'ירושלים' }) {
-      return services.getJewishCalendar(city)
+    description: 'לוח שנה עברי, זמני כניסת ויציאת שבת, פרשת השבוע, חגים ותאריכים עבריים לפי עיר. ל"מתי נכנסת שבת?", "מה פרשת השבוע?", "מה התאריך העברי היום?". בלי עיר: הזמנים של איפה שהוא נמצא (המיקום האחרון ששיתף, אחרת העיר שלו), אז אל תשאל.',
+    parameters: obj({ city: str('שם העיר בישראל. ריק = איפה שהוא נמצא') }, []),
+    async run({ city } = {}) {
+      return services.getJewishCalendar(String(city || '').trim() || state.location?.city || config.briefCity)
     },
   },
   {

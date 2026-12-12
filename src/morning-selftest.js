@@ -96,6 +96,11 @@ ok((await weatherToday('', { fetchFn: fakeFetch })) === null, 'no place, no weat
     await weatherTool.run({ city: 'אילת' })
     ok(asked.some((u) => u.includes('name=אילת')), 'a city he names wins')
     ok(!weatherTool.parameters.required?.includes('city'), 'the city is optional')
+    const shabbat = allTools.find((t) => t.name === 'get_jewish_calendar')
+    asked.length = 0
+    delete state.location
+    await shabbat.run({})
+    ok(asked.some((u) => u.includes('geonameid=') && !u.includes('geonameid=281184')), 'Shabbat times without a city are for where he is, not Jerusalem')
   } finally {
     globalThis.fetch = realFetch
     delete state.location
