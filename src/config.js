@@ -271,7 +271,9 @@ const build = () => ({
   entities: env('ENTITIES', 'on') !== 'off',
   agent: {
     showPlan: ['on', '1', 'true', 'yes'].includes(env('AGENT_SHOW_PLAN').toLowerCase()),
-    maxSteps: Number(env('AGENT_MAX_STEPS')) > 0 ? Math.max(6, Math.min(40, Number(env('AGENT_MAX_STEPS')))) : 0,
+    maxSteps: Number(env('AGENT_MAX_STEPS')) > 0 ? Math.max(6, Math.min(60, Number(env('AGENT_MAX_STEPS')))) : 0,
+    // AGENT_QUICK_STEPS: steps for a turn with no plan (empty = 20, light 8). 4 to 40.
+    quickSteps: Number(env('AGENT_QUICK_STEPS')) > 0 ? Math.max(4, Math.min(40, Number(env('AGENT_QUICK_STEPS')))) : 0,
   },
   // The team (src/team/conductor.js): a researcher and a checker for a request that benefits from them. Off by
   // default; TEAM_MODE=off (or unset) is the old path exactly. TEAM_MODE=mock runs the roles on a scripted model,

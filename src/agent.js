@@ -50,9 +50,11 @@ const KEEP_RECENT = config.llm.light ? 6 : 16
 const KEEP_TURNS = config.llm.light ? 3 : 8
 const TOOL_RESULT_CHARS = config.llm.light ? 2500 : 12000
 const OLD_RESULT_CHARS = config.llm.light ? 700 : 3000
-const MAX_STEPS = config.llm.light ? 6 : 12
+// How many model steps one turn may take. AGENT_QUICK_STEPS sets it for a turn with no plan (empty = 20, light 8).
+// The loop guard (src/loop-guard.js), not this number, is what stops a turn that goes round in circles.
+const MAX_STEPS = () => config.agent.quickSteps || (config.llm.light ? 8 : 20)
 // A turn working through a plan gets more room: the plan, not the step count, says when it is finished.
-const GOAL_STEPS = () => config.agent.maxSteps || (config.llm.light ? 10 : 24)
+const GOAL_STEPS = () => config.agent.maxSteps || (config.llm.light ? 16 : 40)
 
 // Sections of persona.md that only matter for some turns. 4-9 are about messaging him first (what is worth a
 // notice, quiet hours, the shape of a notice): a turn he started does not need them. 15 and 16 belong to their area.
@@ -148,7 +150,7 @@ Working rules:
 ${on('school') && sessionEnabled() ? `- Webtop (${config.webtop.url}): fetch_page on this site reads the user's signed-in session (grades, absences, homework, messages); get_timetable gives his lesson timetable for a day. Read only. If the tool says it is not signed in, tell him to sign in again ${config.webtop.cloud ? 'on the Webtop page of the settings site. Never ask him to send the password in chat' : 'in the Webtop window'}.\n` : ''}- Do everything the message asks. If it asks for two things (a reminder and something to remember), make both tool calls, in the same step.
 - For any weekday or relative date ("Wednesday", "next week"), take the date from the list of coming days above. Do not work it out yourself.
 - Long work (controlling the computer or phone, a shopping errand, research across many sites, code to write and run) goes to start_background_task, so he can keep talking to you. Answer him in one line that it started. Quick lookups you do yourself.
-${crewOn() ? '- A big goal with several separate parts (a trip, an event, a move, choosing between many options, a project) goes to team_up: you set up a team of agents for it yourself, each with its own part, and they work at the same time. He does not need to ask for a team. Fill in sensible assumptions instead of asking, unless one detail changes everything. Answer him in one line that the team started.\n' : ''}- Be economical: every tool call costs time. Use the fewest calls that answer the question, at most 3 for a lookup, then answer with what you have and say what you did not check. A goal with a plan takes the calls its steps need.
+${crewOn() ? '- A big goal with several separate parts (a trip, an event, a move, choosing between many options, a project) goes to team_up: you set up a team of agents for it yourself, each with its own part, and they work at the same time. He does not need to ask for a team. Fill in sensible assumptions instead of asking, unless one detail changes everything. Answer him in one line that the team started.\n' : ''}- Every tool call costs time, so skip calls that add nothing, but keep going until the question is really answered: a lookup may take up to about 8 calls (another source, other words, the page itself). Only then answer with what you have and say what you did not check. A goal with a plan takes the calls its steps need.
 - ${agentRules(true)}
 - ${proactiveRules(true)}
 - Older tool output is shortened after you read it. When a page gives you a fact you need (a price, a date), carry it forward in your own words.
@@ -661,7 +663,7 @@ async function work(messages, ctx, scaffold) {
   const outbound = ctx.source === 'task' || ctx.source === 'job'
   const signal = ctx.signal
   // The limit is read every step: making a plan raises it, and the self-check gets one step of its own.
-  const limit = () => (ctx.planTouched ? GOAL_STEPS() : MAX_STEPS) + (ctx.verified ? 1 : 0)
+  const limit = () => (ctx.planTouched ? GOAL_STEPS() : MAX_STEPS()) + (ctx.verified ? 1 : 0)
   for (let step = 0; step < limit(); step++) {
     if (signal?.aborted) throw new Aborted()
     // Recomputed every step: tool_search may have opened more tools in the step before.

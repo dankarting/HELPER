@@ -95,6 +95,7 @@ const steps3 = (statuses) => ['לחפש בזאפ', 'לבדוק 3 חנויות', 
   ok(/ההודעה הזאת נראית כמו מטרה/.test(systemOf(requests[0])), 'a goal-like message gets the plan hint')
   ok(/התוכנית שלך למטרה הזאת/.test(systemOf(requests[1])) && /▶ 1\. לחפש בזאפ/.test(systemOf(requests[1])), 'the plan as it stands is in the prompt of the next step')
   ok(/מצב סוכן/.test(systemOf(requests[0])), 'the agent rules are in the prompt')
+  ok(/לפחות שני ניסיונות אמיתיים/.test(systemOf(requests[0])) && /tool_search \(הוא מוצא גם את שירותי ה-MCP/.test(systemOf(requests[0])), 'and the rules on carrying it through: retry, tool_search, defaults, read back')
   ok(/בדיקה עצמית/.test(lastOf(requests[3])) && /רשימה של 3 חנויות/.test(lastOf(requests[3])), 'before answering, the model is asked to check against done_when')
   ok(requests.length === 4, 'one check, one extra call')
   ok(!state.history.some((m) => /בדיקה עצמית/.test(textOf(m)) || m.content === 'טיוטה'), 'neither the draft nor the check is left in the history')
@@ -142,13 +143,13 @@ const steps3 = (statuses) => ['לחפש בזאפ', 'לבדוק 3 חנויות', 
   requests = []
   script = () => calls(call('zz_lookup', { q: 'again' }))
   await runTurn('מה מזג האוויר?', { source: 'whatsapp', confirm: async () => true })
-  ok(requests.length === 13, `without a plan: 12 steps and a closing answer (${requests.length})`)
+  ok(requests.length === 21, `without a plan: 20 steps and a closing answer (${requests.length})`)
 
   requests = []
   let first = true
   script = () => (first ? ((first = false), calls(call('update_plan', { goal: 'g', steps: steps3(['doing', 'pending', 'pending']) }))) : calls(call('zz_lookup', { q: 'again' })))
   await runTurn('תמצא ותשווה', { source: 'whatsapp', confirm: async () => true })
-  ok(requests.length === 25, `with a plan: 24 steps and a closing answer (${requests.length})`)
+  ok(requests.length === 41, `with a plan: 40 steps and a closing answer (${requests.length})`)
   ok(/your plan, as it stands/.test(lastOf(requests.at(-1))) && /Say which steps are still open/.test(lastOf(requests.at(-1))), 'out of steps, the closing answer is told what is still open')
   ok(state.plan, 'and the unfinished plan is kept')
   resetHistory()
