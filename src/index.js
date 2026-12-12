@@ -15,6 +15,7 @@ import { prepare, speak, speakMp3, transcribeAudio, canHear } from './media.js'
 import { prepareWhatsAppSpeech, deliverWhatsAppSpeech } from './whatsapp-speech.js'
 import { setLocation, isLiveUpdate } from './location.js'
 import { createOutbox } from './outbox.js'
+import { noteSent } from './sent-notes.js'
 import { chatModel, Aborted, modelsLine, brainModel, llm } from './llm.js'
 import { DESIGN_PROMPT } from './discord-guild.js'
 import { parseCommand } from './commands.js'
@@ -633,7 +634,8 @@ if (config.learning) loadUserTools().then((n) => n && console.log(`[tools] נט�
 startMcp({ dataDir: DATA_DIR, register: registerTool, taken: hasToolNamed }).then((r) => r.tools && console.log(`[mcp] ${r.tools} כלים מ-${r.servers} שירותים`)).catch((e) => console.log(`[mcp] ${e.message}`))
 
 const monitoring = createMonitoring({
-  send: (text) => wa.send(state.owner.jid, text),
+  // Kept for the model as well (src/sent-notes.js): the brief and alerts never enter the chat history.
+  send: (text) => wa.send(state.owner.jid, text).then((r) => (noteSent(text), r)),
   onSent: (type) => avatarEvent(type === 'alert' ? 'alert' : 'message'),
   getDay,
   news: () => (newsInBrief() ? newsDigest() : ''),

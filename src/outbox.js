@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { config, DATA_DIR } from './config.js'
 import { state, save } from './store.js'
+import { noteSent } from './sent-notes.js'
 
 const SENT_LOG = path.join(DATA_DIR, 'sent.log')
 const MAX_OUTBOX = 100
@@ -48,6 +49,8 @@ export function createOutbox(send, sendFile) {
         // shift everything by one, so state.outbox[i] may be another message by the time send returns.
         const m = state.outbox[i]
         await send(m.text)
+        // So a reply like "מה זה?" right after it has something to point at (src/sent-notes.js).
+        noteSent(m.text)
         // A plain record of every message the assistant sent on its own initiative, and when.
         fs.appendFileSync(SENT_LOG, `${new Date().toLocaleString('sv-SE')} ${m.urgent ? '[urgent] ' : ''}${m.text.replace(/\n/g, ' | ')}\n`)
         ledger('outboxSent', m.key)

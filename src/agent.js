@@ -32,6 +32,7 @@ import { tryOrchestrateAgentTeam } from './agent-team/orchestrator.js'
 import { crewOn } from './crew-config.js'
 import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planText, savedPlan, keepPlan, clearPlan } from './planner.js'
 import { proactiveRules, loopsBlock, noteUserMessage, returnBlock } from './proactive.js'
+import { sentNotesBlock } from './sent-notes.js'
 import { checkLinks } from './links.js'
 import { conduct } from './team/conductor.js'
 import { listJobs } from './jobs.js'
@@ -651,7 +652,8 @@ async function work(messages, ctx, scaffold) {
   const memory = isolated ? '' : withEntities(memoryBlock(recall, { english: config.llm.light }), entityBlock(recall, { english: config.llm.light }), config.llm.light)
   const learning = isolated ? '' : learningBlock(recall, { english: config.llm.light })
   // What he left open, so a message that settles one closes it. Read once per turn: open_loop answers for itself.
-  const loops = isolated ? '' : [returnBlock(config.llm.light), loopsBlock(config.llm.light)].filter(Boolean).join('\n')
+  // What Helper sent him on its own in the last hours (src/sent-notes.js), so "מה זה?" after a reminder is understood.
+  const loops = isolated ? '' : [returnBlock(config.llm.light), sentNotesBlock(config.llm.light), loopsBlock(config.llm.light)].filter(Boolean).join('\n')
   // Today, ready-made (src/day-note.js): "מה יש לי היום" answered with no tool round. Read once per turn.
   const today = isolated ? '' : dayNoteBlock(await sharedDayNote().catch(() => null), config.llm.light)
   // A background task is long work by definition; a scheduled check is usually one lookup.
