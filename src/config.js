@@ -106,6 +106,10 @@ const build = () => ({
   // Naor asked (12 Dec 2026) for a summary every morning at 8: that is the default now. DAILY_BRIEF_TIME=off turns it off.
   briefTime: env('DAILY_BRIEF_TIME', '08:00').toLowerCase() === 'off' ? '' : env('DAILY_BRIEF_TIME', '08:00'),
   briefAlways: env('DAILY_BRIEF_ALWAYS', 'true') !== 'false',
+  // The morning message opens with today's weather where he is (free Open-Meteo, no key). off = no weather.
+  briefWeather: env('BRIEF_WEATHER', 'on').toLowerCase() !== 'off',
+  // The place for that weather when he has not shared a location.
+  briefCity: env('BRIEF_CITY', 'חיפה'),
   // The morning message holds only today: calendar events, tasks and lessons. Night alerts go out separately.
   briefOnlyToday: env('DAILY_BRIEF_ONLY_TODAY', 'true') !== 'false',
   // Quiet monitoring (src/monitoring). Every default works with nothing set.

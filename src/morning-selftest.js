@@ -58,6 +58,27 @@ const onlyLessons = todayText({ lessons: '08:10 שיעור 1: מתמטיקה' },
 ok(onlyLessons.includes('שיעורים:') && !onlyLessons.includes('ביומן') && !onlyLessons.includes('משימות'), 'a section with nothing is left out entirely')
 ok(!todayText({ events: [{ when: '10:00', title: 'x' }] }, date).includes('undefined'), 'missing fields never print "undefined"')
 
+// ── today's weather ──────────────────────────────────────────────────────────
+const { weatherSentence, weatherToday } = await import('./services.js')
+const w = { place: 'חיפה', min: 14, max: 21, text: 'מעונן חלקית', rain: 60 }
+ok(weatherSentence(w) === 'בחיפה היום בין 14° ל-21°, מעונן חלקית, 60% סיכוי לגשם.', 'weather in one plain sentence')
+ok(weatherSentence({ ...w, rain: 10 }) === 'בחיפה היום בין 14° ל-21°, מעונן חלקית.', 'a low chance of rain is left out')
+ok(weatherSentence(null) === '', 'no weather, no sentence')
+const withWeather = todayText({ events: [{ when: '09:00', title: 'פגישה' }], weather: w }, date)
+ok(withWeather.startsWith('בוקר טוב. היום') && withWeather.split('\n')[1] === weatherSentence(w), 'the weather is the line right after the greeting')
+ok(todayText({ weather: w }, date) === '', 'weather alone is not a reason to write when nothing is on')
+config.briefAlways = true
+ok(todayText({ weather: w }, date) === `בוקר טוב. ${weatherSentence(w)} אין היום יומן, משימות או שיעורים.`, 'an empty day on always: greeting, weather, and that the day is free')
+config.briefAlways = false
+const fakeFetch = async (url) => ({
+  ok: true,
+  json: async () => (url.includes('geocoding') ? { results: [{ name: 'חיפה', latitude: 32.8, longitude: 35 }] } : { daily: { time: ['2026-10-18'], weather_code: [2], temperature_2m_max: [21.4], temperature_2m_min: [13.6], precipitation_probability_max: [60] } }),
+})
+const got = await weatherToday('חיפה', { fetchFn: fakeFetch })
+ok(got && got.min === 14 && got.max === 21 && got.text === 'מעונן חלקית' && got.rain === 60, 'weatherToday reads the forecast')
+ok((await weatherToday('חיפה', { fetchFn: async () => { throw new Error('offline') } })) === null, 'a failed fetch gives no weather, never an error')
+ok((await weatherToday('', { fetchFn: fakeFetch })) === null, 'no place, no weather')
+
 // ── lessons text ─────────────────────────────────────────────────────────────
 ok(lessonsOnly('יום ראשון:\n08:10 שיעור 1: מתמטיקה') === '08:10 שיעור 1: מתמטיקה', 'timetable header is stripped')
 ok(lessonsOnly('ביום שישי אין שיעורים במערכת') === '', 'a free day gives nothing')

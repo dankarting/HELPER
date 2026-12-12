@@ -6,6 +6,8 @@ import { googleEnabled, googleAccounts, tasksList } from './google.js'
 import { timetableText } from './lessons.js'
 import { briefLines } from './groups.js'
 import { enabled as schoolworkOn, briefHomework } from './schoolwork.js'
+import { config } from './config.js'
+import { weatherToday } from './services.js'
 
 const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const time = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
@@ -35,5 +37,7 @@ export async function getDay(now = new Date()) {
   })()
   // With SCHOOLWORK=on: open work from every school source (src/schoolwork.js); otherwise Classroom's list, as before.
   const homework = schoolworkOn() ? briefHomework(now.getTime()) : state.homework.open
-  return { events, reminders, homework, tasks, lessons, groups }
+  // Today's weather where he is (his last shared location, else BRIEF_CITY). Never online in tests.
+  const weather = config.briefWeather && process.env.HELPER_OFFLINE !== '1' ? await weatherToday(state.location?.city || config.briefCity).catch(() => null) : null
+  return { events, reminders, homework, tasks, lessons, groups, weather }
 }

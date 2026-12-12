@@ -5,6 +5,7 @@ import { inQuietHours } from '../outbox.js'
 import { load, persist, iso } from './state.js'
 import { NEVER_INTERRUPT } from './filter.js'
 import { deadlineIsNear } from './urgency.js'
+import { weatherSentence } from '../services.js'
 
 const MAX_DELIVERED = 300
 const hhmm = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
@@ -41,8 +42,9 @@ export function todayText(day, today) {
   if (todo.length) lines.push('', 'משימות להיום:', ...todo)
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
   if (day.groups?.length) lines.push('', 'מהקבוצות:', ...day.groups.map((g) => `- ${g}`))
-  if (!lines.length) return config.briefAlways ? 'בוקר טוב. אין היום יומן, משימות או שיעורים.' : ''
-  return [`בוקר טוב. היום ${today.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}:`, ...lines].join('\n')
+  const weather = weatherSentence(day.weather)
+  if (!lines.length) return config.briefAlways ? `בוקר טוב.${weather ? ` ${weather}` : ''} אין היום יומן, משימות או שיעורים.` : ''
+  return [`בוקר טוב. היום ${today.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}:`, ...(weather ? [weather] : []), ...lines].join('\n')
 }
 
 // What piled up overnight (important mail and notices held for the morning). Sent as its own message, and only when
@@ -187,7 +189,9 @@ export function createDelivery(deps) {
         w.suggested = true
       }
     }
-    if (!hasContent) return config.briefAlways ? 'בוקר טוב. אין חדש.' : ''
+    const weather = weatherSentence(day.weather)
+    if (!hasContent) return config.briefAlways ? `בוקר טוב.${weather ? ` ${weather}` : ''} אין חדש.` : ''
+    if (weather) lines.unshift(weather, '')
     return `בוקר טוב. ${lines.join('\n')}`.replace(/^בוקר טוב\. \n/, 'בוקר טוב.\n')
   }
 

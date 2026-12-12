@@ -34,6 +34,37 @@ const WMO_CODES = {
 
 const wmoText = (code) => WMO_CODES[code] || `קוד ${code}`
 
+// Today's weather in one place, for the morning message: { place, min, max, text, rain } or null on any failure.
+// Two free Open-Meteo calls, no key.
+export async function weatherToday(city, { fetchFn = fetch } = {}) {
+  const q = String(city || '').trim()
+  if (!q) return null
+  try {
+    const geo = await (await fetchFn(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=he&format=json`, { signal: AbortSignal.timeout(10000) })).json()
+    const p = geo?.results?.[0]
+    if (!p) return null
+    const res = await fetchFn(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto`, { signal: AbortSignal.timeout(10000) })
+    if (!res.ok) return null
+    const d = (await res.json())?.daily
+    if (!d?.time?.length) return null
+    const min = Math.round(d.temperature_2m_min[0])
+    const max = Math.round(d.temperature_2m_max[0])
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return null
+    return { place: p.name || q, min, max, text: WMO_CODES[d.weather_code[0]] || '', rain: Number(d.precipitation_probability_max?.[0]) || 0 }
+  } catch {
+    return null
+  }
+}
+
+// The sentence for the morning message: "בחיפה היום בין 14° ל-21°, מעונן חלקית, 60% סיכוי לגשם."
+export function weatherSentence(w) {
+  if (!w) return ''
+  const parts = [`ב${w.place} היום בין ${w.min}° ל-${w.max}°`]
+  if (w.text) parts.push(w.text)
+  if (w.rain >= 40) parts.push(`${w.rain}% סיכוי לגשם`)
+  return `${parts.join(', ')}.`
+}
+
 export async function getWeather(city = 'תל אביב') {
   const q = String(city).trim()
   if (!q) return 'נא לציין שם עיר או יישוב'
