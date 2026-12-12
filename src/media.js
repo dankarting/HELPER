@@ -176,8 +176,10 @@ export async function speakMp3(text) {
 export async function prepare({ text, media }) {
   text = text.trim()
   if (!media) return { text }
-  if (media.kind === 'audio') return { text: `[הודעה קולית, תמלול] ${await transcribe(media)}`, voice: true }
-  if (media.kind === 'image') return { text: text || 'מה יש בתמונה?', image: `data:${media.mime || 'image/jpeg'};base64,${media.buffer.toString('base64')}` }
+  // A note in front (what a swipe-reply answers, a forward; src/reply-context.js) stays in front of the media's text.
+  const words = text.replace(/^\[[^\]\n]*\]\s*/, '')
+  if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[הודעה קולית, תמלול] ${await transcribe(media)}`, voice: true }
+  if (media.kind === 'image') return { text: words ? text : `${text}\nמה יש בתמונה?`.trim(), image: `data:${media.mime || 'image/jpeg'};base64,${media.buffer.toString('base64')}` }
   const content = await fileText(media).catch((e) => `(קריאת הקובץ נכשלה: ${e.message})`)
   if (content !== null) return { text: `${text}\n\n[קובץ מצורף: ${media.name}]\n${content.slice(0, MAX_FILE_TEXT) || '(לא נמצא טקסט בקובץ - ייתכן שהוא סרוק כתמונה)'}`.trim() }
   return { text: `${text}\n\n[המשתמש שלח קובץ "${media.name}" מסוג ${media.mime}, אבל אין לך אפשרות לקרוא סוג כזה. אמור לו את זה.]`.trim() }

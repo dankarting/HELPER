@@ -9,6 +9,7 @@ import { DATA_DIR } from './config.js'
 import { state as store, save } from './store.js'
 import { ingestGroupMetadata, syncParticipatingGroups, isSchoolworkGroup } from './groups.js'
 import { readHomeworkMedia, quotedAndCaption } from './schoolwork-media.js'
+import { readContext } from './reply-context.js'
 import * as inflight from './inflight.js'
 
 const CATCH_UP = 12 * 3600
@@ -437,7 +438,8 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
           return { kind: content.imageMessage ? 'image' : content.audioMessage ? 'audio' : 'file', buffer, mime: part.mimetype || '', name: part.fileName || '' }
         }
-        run({ ...base(), text, getMedia, hasMedia: Boolean(part), ...(location && { location }) })
+        // A swipe-reply keeps what it answers; a forward is marked as someone else's words (src/reply-context.js).
+        run({ ...base(), text, getMedia, hasMedia: Boolean(part), ...(location && { location }), ...readContext(content) })
       }
     })
   }

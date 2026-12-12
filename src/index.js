@@ -65,6 +65,7 @@ import { panelContext } from './panel-scopes.js'
 import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat, recoverInstinct, flushInstinctRecovery, instinctRecoveryPending, reconcileInstinctRecovery } from './instinct.js'
 import { workReaction } from './work-reaction.js'
 import { createBurst, joinTexts } from './burst.js'
+import { withReplyContext } from './reply-context.js'
 import { thanksReaction } from './thanks.js'
 import { approvalScope, preApproved, remember, parseAnswer, answerHint, toolLabel, trustCommand, noteOutcome } from './approvals.js'
 
@@ -341,10 +342,10 @@ const wa = await startWhatsApp(async (m) => {
 
   // A plain "תודה" gets a ❤️ on the message, as a person would answer it; never right after our own question
   // (src/thanks.js). WHATSAPP_THANKS_REACT=off sends it to the model as before.
-  const heart = config.whatsappThanksReact && !m.hasMedia && !m.location ? thanksReaction(text, state.history) : null
+  const heart = config.whatsappThanksReact && !m.hasMedia && !m.location && !m.forwarded ? thanksReaction(text, state.history) : null
   if (heart) return wa.react(state.owner.jid, m.key, heart).catch(() => {})
   // "תדליק את האורות": no model and no queue, the light comes on while the turn before it may still be thinking.
-  const quick = await fastCommand(text)
+  const quick = m.forwarded ? null : await fastCommand(text)
   if (quick) return wa.send(state.owner.jid, quick.reply)
   const epoch = stopEpoch
   // From here the message waits for the model. It is logged, and a watchdog speaks up if no answer leaves.
@@ -360,7 +361,8 @@ const wa = await startWhatsApp(async (m) => {
     for (const id of [msgId, ...joined]) state.inbox = inbox.answered(state.inbox || [], id, how)
     save()
   }
-  const item = burst.add({ text, msgId, group: epoch, joinable: Boolean(text) && !m.hasMedia && !m.location && !(m.lateSeconds > LATE_NOTE) })
+  // What a swipe-reply answers, or that it was forwarded, goes in front as a note (src/reply-context.js).
+  const item = burst.add({ text: withReplyContext(text, m), msgId, group: epoch, joinable: Boolean(text) && !m.hasMedia && !m.location && !(m.lateSeconds > LATE_NOTE) })
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
@@ -782,7 +784,7 @@ async function liveTurn(text, { signal, handoffAfter = 0 } = {}) {
   if (signal?.aborted) onAbort()
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
-    const quick = await fastCommand(text)
+    const quick = m.forwarded ? null : await fastCommand(text)
     if (quick) return quick.reply
     const run = queue.then(() => runTurn(`${LIVE_NOTE}\n${text}`, { source: 'live', confirm, sendMedia, say, signal: ac.signal }))
     queue = run.catch(() => {}).then(() => compact().catch(() => {}))
