@@ -64,6 +64,7 @@ import { panelContext } from './panel-scopes.js'
 import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat, recoverInstinct, flushInstinctRecovery, instinctRecoveryPending, reconcileInstinctRecovery } from './instinct.js'
 import { workReaction } from './work-reaction.js'
 import { createBurst, joinTexts } from './burst.js'
+import { thanksReaction } from './thanks.js'
 import { approvalScope, preApproved, remember, parseAnswer, answerHint, toolLabel, trustCommand, noteOutcome } from './approvals.js'
 
 if (!config.llm.apiKey || !config.llm.model) {
@@ -337,6 +338,10 @@ const wa = await startWhatsApp(async (m) => {
     return announcePairing()
   }
 
+  // A plain "תודה" gets a ❤️ on the message, as a person would answer it; never right after our own question
+  // (src/thanks.js). WHATSAPP_THANKS_REACT=off sends it to the model as before.
+  const heart = config.whatsappThanksReact && !m.hasMedia && !m.location ? thanksReaction(text, state.history) : null
+  if (heart) return wa.react(state.owner.jid, m.key, heart).catch(() => {})
   // "תדליק את האורות": no model and no queue, the light comes on while the turn before it may still be thinking.
   const quick = await fastCommand(text)
   if (quick) return wa.send(state.owner.jid, quick.reply)

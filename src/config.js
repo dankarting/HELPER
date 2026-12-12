@@ -165,6 +165,8 @@ const build = () => ({
   // always = the old 🤔 then ✅ on every message; off = none (src/work-reaction.js).
   whatsappWorkReaction: env('WHATSAPP_WORK_REACTION', 'slow').toLowerCase(),
   // Messages he sends in a row within this many ms are answered once, together (src/burst.js). 0 = each alone.
+  // A plain thanks from him gets a ❤️ on the message instead of a written answer (src/thanks.js). off = the model answers.
+  whatsappThanksReact: env('WHATSAPP_THANKS_REACT', 'on').toLowerCase() !== 'off',
   whatsappGatherMs: Math.min(5000, Math.max(0, Number(env('WHATSAPP_GATHER_MS', '1500')) || 0)),
   // Speech can live on a different provider than the chat model; it defaults to the same one.
   voice: {

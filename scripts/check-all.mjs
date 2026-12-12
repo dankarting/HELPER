@@ -22,6 +22,7 @@ const TESTS = [
   'src/memory-selftest.js',
   'src/work-reaction-selftest.js',
   'src/burst-selftest.js',
+  'src/thanks-selftest.js',
   'src/learning-selftest.js',
   'src/audit-selftest.js',
   'src/fast-commands-selftest.js',
