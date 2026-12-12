@@ -51,6 +51,8 @@ const past = await tool('add_reminder').run({ text: 'ישן', when: local(new Da
 ok(past.startsWith('הזמן הזה כבר עבר') && past.includes('בלי לשאול'), 'a past time tells the model to take the next one, not to ask')
 const task = await tool('schedule_task').run({ instruction: 'בדוק את מחיר הביטקוין', when: local(future), repeat: 'weekly' })
 ok(task.startsWith('המשימה תרוץ') && task.includes('כל שבוע') && !task.includes('#'), `a scheduled task answers the same way: ${task}`)
+const tasks = JSON.parse(await tool('list_tasks').run({}))
+ok(tasks.length >= 1 && tasks.every((t) => t.when && !/:\d\d:\d\d/.test(t.when)), 'scheduled tasks carry a spoken time')
 const list = JSON.parse(await tool('list_reminders').run({}))
 ok(list.every((r) => r.when && !/:\d\d:\d\d/.test(r.when)), 'the list carries a spoken time')
 

@@ -173,7 +173,7 @@ export const tools = [
     description: 'מציג את המשימות המתוזמנות.',
     parameters: obj({}),
     run() {
-      return JSON.stringify(state.tasks.map((t) => ({ ...t, at: new Date(t.at).toLocaleString('he-IL') })))
+      return JSON.stringify(state.tasks.map((t) => ({ ...t, at: new Date(t.at).toLocaleString('he-IL'), when: spokenWhen(t.at) })))
     },
   },
   {
@@ -451,7 +451,7 @@ ${await askGemini(question)}`
       return JSON.stringify(
         state.watchers.map(({ id, name, url, instruction, intervalMin, lastValue, history = [], fails = 0, lastRun, expiresAt }) => ({
           status: fails >= 3 ? 'לא עובד' : 'עובד',
-          lastChecked: lastRun ? new Date(lastRun).toLocaleString('he-IL') : 'עוד לא',
+          lastChecked: lastRun ? spokenWhen(lastRun) : 'עוד לא',
           until: expiresAt ? new Date(expiresAt).toLocaleDateString('he-IL') : 'בלי תאריך סיום',
           id,
           name,

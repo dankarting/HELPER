@@ -6,6 +6,7 @@ import { upcomingEvents, calendarOn } from './calendar.js'
 import * as google from './google.js'
 import { planStudy, planText, localStamp, weekAhead } from './study.js'
 import { str, obj, ACCOUNT, one, writable, perAccount } from './tool-helpers.js'
+import { spokenWhen } from './when-text.js'
 
 export const googleTools = [
   {
@@ -140,7 +141,7 @@ export const googleTools = [
     parameters: obj({ account: ACCOUNT, days: { type: 'number', description: 'כמה ימים קדימה (ברירת מחדל 14)' } }, []),
     async run({ account, days = 14 }) {
       const work = await perAccount(account, (a) => google.classroomWork(a, Math.min(120, Math.max(1, days))))
-      return JSON.stringify(work.map((w) => (w.error ? w : { account: w.account, course: w.course, title: w.title, due: w.due ? w.due.toLocaleString('he-IL') : 'בלי תאריך', submitted: w.submitted, link: w.link })))
+      return JSON.stringify(work.map((w) => (w.error ? w : { account: w.account, course: w.course, title: w.title, due: w.due ? spokenWhen(w.due) : 'בלי תאריך', submitted: w.submitted, link: w.link })))
     },
   },
   {
