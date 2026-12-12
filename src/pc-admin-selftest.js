@@ -113,6 +113,21 @@ const runner = (answer) => async () => {
   ok(/-Remove/.test(setup) && /IsInRole/.test(setup) && /inheritance:r/.test(setup), '6. setup checks for Administrator, locks the folder and can be undone')
 }
 
+// 7. "WhatsApp is slowing my computer": the process list adds each program up, its helper windows included.
+{
+  const { groupedByApp } = await import('./pc-tools.js')
+  const lines = groupedByApp([
+    { ProcessName: 'chrome', MemoryMB: 500, CpuSeconds: 80 },
+    { ProcessName: 'WhatsApp.Root', MemoryMB: 300, CpuSeconds: 20 },
+    { ProcessName: 'WhatsApp', MemoryMB: 450, CpuSeconds: 12 },
+    { ProcessName: 'msedgewebview2', MemoryMB: 410, CpuSeconds: 50 },
+  ])
+  ok(/WhatsApp \(2 תהליכים\): 750 MB/.test(lines.join('\n')) && lines[1].startsWith('• WhatsApp'), '7. WhatsApp and WhatsApp.Root are one program, listed first by its total')
+  ok(lines.some((l) => /msedgewebview2 הוא חלון הדפדפן הפנימי/.test(l)), '7. msedgewebview2 is explained')
+  const persona = fs.readFileSync(new URL('../persona.md', import.meta.url), 'utf8')
+  ok(/A complaint is a job/.test(persona) && /pc_top_processes/.test(persona) && /pc_close_app/.test(persona), '7. the persona treats "X slows my computer, cancel it" as a job')
+}
+
 fs.rmSync(dir, { recursive: true, force: true })
 console.log(`${failed ? 'FAILED' : 'OK'}: ${passed} passed, ${failed} failed, ${skipped} skipped`)
 process.exit(failed ? 1 : 0)

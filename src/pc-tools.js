@@ -31,6 +31,25 @@ const APPS = {
 // Kept here for older imports; the search itself lives in src/youtube.js (Data API first, results page after).
 export { firstYouTubeVideo }
 
+// One line per program, its processes added up: WhatsApp Desktop, Teams and others run as several processes plus
+// msedgewebview2 (their built-in browser window), so the single biggest process rarely tells who is heavy.
+export function groupedByApp(list) {
+  const apps = new Map()
+  for (const p of list) {
+    const key = String(p.ProcessName || '?').replace(/\.root$/i, '')
+    const a = apps.get(key) || { name: key, mb: 0, cpu: 0, n: 0 }
+    a.mb += Number(p.MemoryMB) || 0
+    a.cpu += Number(p.CpuSeconds) || 0
+    a.n++
+    apps.set(key, a)
+  }
+  const top = [...apps.values()].sort((x, y) => y.mb - x.mb).slice(0, 6)
+  const lines = ['*לפי תוכנה (כל התהליכים שלה ביחד):*']
+  for (const a of top) lines.push(`• ${a.name}${a.n > 1 ? ` (${a.n} תהליכים)` : ''}: ${Math.round(a.mb).toLocaleString('en-US')} MB RAM | ${Math.round(a.cpu * 10) / 10}s CPU`)
+  if (apps.has('msedgewebview2')) lines.push('msedgewebview2 הוא חלון הדפדפן הפנימי של תוכנות כמו WhatsApp ו-Teams: הוא נסגר כשסוגרים אותן.')
+  return lines
+}
+
 export const pcTools = [
   {
     name: 'wake_pc',
@@ -394,7 +413,7 @@ export const pcTools = [
   {
     name: 'pc_top_processes',
     enabled: () => pc.pcEnabled(),
-    description: 'מציג את התהליכים והתוכנות שצורכים הכי הרבה זיכרון (RAM) ומעבד (CPU) במחשב, עם אפשרות לסגור תהליך סורר. ל"מי טוחן לי את המחשב?", "אילו תוכנות לוקחות הכי הרבה RAM?", "תסגור את תהליך מספר X".',
+    description: 'מציג את התהליכים והתוכנות שצורכים הכי הרבה זיכרון (RAM) ומעבד (CPU) במחשב, מסוכמים לפי תוכנה, עם אפשרות לסגור תהליך סורר. ל"מי טוחן לי את המחשב?", "אילו תוכנות לוקחות הכי הרבה RAM?", "תסגור את תהליך מספר X", ול"X מחליש/תוקע לי את המחשב, תבטל את זה": קודם list, אחר כך לסגור את X עם pc_close_app.',
     parameters: obj(
       {
         action: { type: 'string', enum: ['list', 'kill'], description: 'הפעולה: list (הצגת תהליכים מובילים) או kill (סגירת תהליך בכוח)' },
@@ -411,7 +430,8 @@ export const pcTools = [
       }
       const list = await pc.topProcesses(count)
       if (!list.length) return 'לא נמצאו תהליכים'
-      const lines = ['*התוכנות והתהליכים המובילים בצריכת משאבים:*']
+      const lines = groupedByApp(list)
+      lines.push('', '*התוכנות והתהליכים המובילים בצריכת משאבים:*')
       for (const p of list) {
         const title = p.MainWindowTitle ? ` ("${p.MainWindowTitle.slice(0, 35)}")` : ''
         lines.push(`• *PID ${p.Id}* | ${p.ProcessName}${title}: ${p.MemoryMB} MB RAM | ${p.CpuSeconds}s CPU`)
