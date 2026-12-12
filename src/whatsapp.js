@@ -9,7 +9,7 @@ import { DATA_DIR } from './config.js'
 import { state as store, save } from './store.js'
 import { ingestGroupMetadata, syncParticipatingGroups, isSchoolworkGroup } from './groups.js'
 import { readHomeworkMedia, quotedAndCaption } from './schoolwork-media.js'
-import { readContext } from './reply-context.js'
+import { readContext, readEdit } from './reply-context.js'
 import * as inflight from './inflight.js'
 
 const CATCH_UP = 12 * 3600
@@ -407,7 +407,10 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           ? { lat: pin.degreesLatitude, lng: pin.degreesLongitude, name: pin.name || '', address: pin.address || '', live: Boolean(content.liveLocationMessage || pin.isLive) }
           : null
         const part = content?.imageMessage || content?.audioMessage || content?.documentMessage
-        const text = content?.conversation || content?.extendedTextMessage?.text || part?.caption || pin?.comment || pin?.caption || ''
+        // He edited a message he sent a moment ago (WhatsApp allows it for 15 minutes): the corrected text comes in as
+        // a message of its own, marked as a correction (src/reply-context.js). Before, the edit was dropped.
+        const editedText = readEdit(content, { editType: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT, normalize: normalizeMessageContent, ours: (id) => sent.has(id), textOf: textOfContent })
+        const text = editedText || content?.conversation || content?.extendedTextMessage?.text || part?.caption || pin?.comment || pin?.caption || ''
         const handled = reaction !== null ? Boolean(reaction) : Boolean(text || part || location) && !text.startsWith(BOT_MARK)
         // In flight from the same save that marks it seen, so a crash in between cannot lose it in silence.
         let tracked = false
@@ -439,7 +442,7 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           return { kind: content.imageMessage ? 'image' : content.audioMessage ? 'audio' : 'file', buffer, mime: part.mimetype || '', name: part.fileName || '' }
         }
         // A swipe-reply keeps what it answers; a forward is marked as someone else's words (src/reply-context.js).
-        run({ ...base(), text, getMedia, hasMedia: Boolean(part), ...(location && { location }), ...readContext(content) })
+        run({ ...base(), text, getMedia, hasMedia: Boolean(part), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true }) })
       }
     })
   }

@@ -34,11 +34,24 @@ export function readContext(content, textOf = plainText) {
   return out
 }
 
-export function withReplyContext(text, { quoted: raw, quotedMine, forwarded, english } = {}) {
+// The corrected text of a message he edited, or ''. A message of Helper's own (ours) is never read as his edit.
+export function readEdit(content, { editType = 14, normalize = (m) => m, ours = () => false, textOf = plainText } = {}) {
+  const p = content?.protocolMessage
+  if (!p || p.type !== editType || !p.editedMessage || ours(p.key?.id)) return ''
+  return String(textOf(normalize(p.editedMessage)) || '').trim()
+}
+
+export function withReplyContext(text, { quoted: raw, quotedMine, forwarded, edited, english } = {}) {
   const notes = []
   const quoted = raw ? clip(oneLine(raw)) : ''
   if (quoted)
     notes.push(english ? `He is replying to ${quotedMine ? 'your' : 'this'} message: "${quoted}"` : `הוא עונה על ${quotedMine ? 'ההודעה שלך' : 'ההודעה'}: "${quoted}"`)
+  if (edited)
+    notes.push(
+      english
+        ? 'He edited a message he just sent; this is the corrected version. If it changes nothing in what you already answered, react 👍 and write nothing'
+        : 'הוא ערך הודעה ששלח לפני רגע, וזו הגרסה המתוקנת. אם זה לא משנה את מה שכבר ענית, הגב ב-👍 ואל תכתוב כלום'
+    )
   if (forwarded) notes.push(english ? 'He forwarded this from someone else; these are not his words' : 'הוא העביר את זה ממישהו אחר; אלה לא המילים שלו')
   if (!notes.length) return text
   return `[${notes.join('. ')}]\n${text}`

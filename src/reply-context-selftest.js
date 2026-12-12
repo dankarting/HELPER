@@ -1,5 +1,5 @@
 // node src/reply-context-selftest.js: a swipe-reply keeps what it answers, a forward is marked as not his words.
-import { readContext, withReplyContext } from './reply-context.js'
+import { readContext, readEdit, withReplyContext } from './reply-context.js'
 
 let passed = 0
 let failed = 0
@@ -36,6 +36,15 @@ const long = readContext({ extendedTextMessage: { text: 'x', contextInfo: { quot
 ok(long.quoted.length <= 300, 'a long quote is clipped')
 
 ok(/^\[[^\]\n]*\]\nכן$/.test(withReplyContext('כן', { quoted: 'לבטל [את] הפגישה?\nאו לדחות?', quotedMine: true })), 'a quote given raw is made one clean line too')
+const fixed = withReplyContext('תזכיר לי בשמונה', { edited: true })
+ok(fixed.startsWith('[הוא ערך הודעה') && fixed.endsWith(']\nתזכיר לי בשמונה') && fixed.includes('👍'), 'an edit is marked as the corrected version')
+ok(/^\[[^\]\n]*\]\n/.test(fixed), 'still one note line')
+const editMsg = { protocolMessage: { type: 14, key: { id: 'X1' }, editedMessage: { conversation: 'תזכיר לי בשמונה' } } }
+ok(readEdit(editMsg) === 'תזכיר לי בשמונה', 'an edit gives the corrected text')
+ok(readEdit(editMsg, { ours: (id) => id === 'X1' }) === '', 'an edit of a message of ours is not his')
+ok(readEdit({ protocolMessage: { type: 0, key: { id: 'X2' } } }) === '', 'a delete or another protocol message is not an edit')
+ok(readEdit({ conversation: 'שלום' }) === '', 'a plain message is not an edit')
+ok(readEdit({ protocolMessage: { type: 14, key: { id: 'X3' }, editedMessage: { extendedTextMessage: { text: ' עם קישור ' } } } }) === 'עם קישור', 'an edited text with a link preview is read')
 ok(withReplyContext('שלום', {}) === 'שלום', 'a plain message is untouched')
 ok(Object.keys(readContext({ conversation: 'שלום' }, textOf)).length === 0, 'no context, nothing read')
 ok(Object.keys(readContext(undefined, textOf)).length === 0, 'no content, nothing read')
