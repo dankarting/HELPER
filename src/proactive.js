@@ -136,7 +136,23 @@ export function loopsBlock(english, now = Date.now()) {
 // ── pacing: when Helper may start a conversation on its own ─────────────────
 // Called for every message he writes: he answered, so the back-off resets.
 export function noteUserMessage(now = Date.now()) {
-  Object.assign(pace(), { lastUserAt: now, unanswered: 0 })
+  const p = pace()
+  // When he wrote before this message: a message after a long break opens with what was left (returnBlock).
+  Object.assign(p, { prevUserAt: p.lastUserAt || 0, lastUserAt: now, unanswered: 0 })
+}
+
+// He is back after a long break (Naor, 12 Dec 2026: "pick up where you left off, like a person who was there").
+// One line for the first message after the break only; the next message has a short gap again.
+export const BACK_AFTER = 6 * 3600000
+export function returnBlock(english, now = Date.now()) {
+  const p = pace()
+  const away = p.prevUserAt ? now - p.prevUserAt : 0
+  if (away < BACK_AFTER || now - (p.lastUserAt || 0) > 60000) return ''
+  const hours = Math.round(away / 3600000)
+  const span = hours >= 48 ? (english ? `${Math.round(hours / 24)} days` : `${Math.round(hours / 24)} ימים`) : english ? `${hours} hours` : `${hours} שעות`
+  return english
+    ? `He is writing after about ${span} away. Answer what he wrote first. If something from last time is still open (the open loops, or what you were in the middle of), mention it in one short line where it fits, like someone who was there. No "welcome back", no recap.`
+    : `הוא כותב אחרי בערך ${span} שלא דיברתם. קודם ענה על מה שכתב. אם נשאר משהו פתוח מהפעם הקודמת (הדברים הפתוחים, או מה שהייתם באמצע), הזכר אותו בשורה קצרה אחת איפה שזה מתאים, כמו מי שהיה שם. בלי "ברוך שובך" ובלי סיכום.`
 }
 
 // Not in quiet hours is the caller's check. This one: he is not mid-conversation, Helper did not just write to him,

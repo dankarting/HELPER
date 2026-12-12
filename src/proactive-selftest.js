@@ -89,6 +89,23 @@ const reset = () => {
   ok(P.mayReachOut(t + 11 * H), 'his answer resets the back-off')
 }
 
+// ── back after a break ───────────────────────────────────────────────────────
+{
+  reset()
+  const t = Date.now()
+  P.noteUserMessage(t)
+  P.noteUserMessage(t + 20 * 60000)
+  ok(P.returnBlock(false, t + 20 * 60000 + 1000) === '', 'no note in the middle of a conversation')
+  P.noteUserMessage(t + 9 * H)
+  const back = P.returnBlock(false, t + 9 * H + 1000)
+  ok(/אחרי בערך 9 שעות/.test(back) && /שורה קצרה אחת/.test(back) && /בלי "ברוך שובך"/.test(back), 'after 9 hours away: one line on what was left, no welcome-back')
+  ok(/about 9 hours away/.test(P.returnBlock(true, t + 9 * H + 1000)), 'and in English for the light prompt')
+  P.noteUserMessage(t + 9 * H + 2 * 60000)
+  ok(P.returnBlock(false, t + 9 * H + 2 * 60000 + 1000) === '', 'only the first message after the break gets it')
+  P.noteUserMessage(t + 60 * H)
+  ok(/אחרי בערך 2 ימים/.test(P.returnBlock(false, t + 60 * H + 1000)), 'days when it was days')
+}
+
 // ── taking a due loop ────────────────────────────────────────────────────────
 {
   reset()

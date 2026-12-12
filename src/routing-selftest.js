@@ -59,6 +59,9 @@ const CASES = [
   ['היו אזעקות בחיפה?', 'israel_red_alert'],
   ['תעקוב אחרי המחיר של האייפון ותודיע לי כשיירד', 'add_watcher'],
   ['תשכח את מה שאמרתי על הקפה', 'forget'],
+  ['הוואטסאפ ממש מאט לי הכל, תבטל אותו', 'pc_top_processes'],
+  ['הכרום תקוע', 'pc_close_app'],
+  ['למה הדיסקורד טוחן לי את הזיכרון?', 'pc_top_processes'],
   // base: always there
   ['מה יש לי ביומן מחר?', 'get_calendar'],
   ['יש לי מייל חדש?', 'check_mail'],
