@@ -46,6 +46,14 @@ const LIST_LINE = /^\s*(?:•|\*|\d{1,2}[.)]|[-–])/
 // A cheerful emoji tacked on after something serious (money, a password, a deadline, a failure).
 const SERIOUS = /סיסמ|קוד אימות|תשלום|שילמתי|לשלם|חיוב|חויב|כרטיס אשראי|הונאה|פישינג|חשוד|נכשל|לא עובד|מנותק|דדליין|אין לי אישור שהוגש|עד \d{1,2}:\d{2}/
 const CHEERY_TAIL = /\s*(?:😊|🙂|😄|😁|😉|🤗|✨|🎉|😎|🥳|😃|😀)+\s*$/u
+// Night of 12 Dec 2026 (Naor: "sounds like a bot"): three more tells, each only removes words.
+// "האם" opening a question is written Hebrew; people just ask ("לקבוע לך?"). Only before words that start a question
+// to him, and only when the sentence ends in "?", so "האם ובתה" (the mother) stays.
+const ASK_HAAM = /(^|[.!?]\s+|\n)האם (?=(?:תרצה|תרצי|אתה|את|יש|אפשר|כדאי|צריך|זה|תוכל|רוצה|ל[א-ת]+)\s[^\n?]*\?)/gu
+// "...בהצלחה" after a done verb is the system-message voice ("בוצע בהצלחה"): the verb stays.
+const SUCCESS = /(?<![א-ת])(בוצע|בוצעה|נשמר|נשמרה|נשמרו|נוסף|נוספה|נוספו|נשלח|נשלחה|נשלחו|עודכן|עודכנה|עודכנו|נמחק|נמחקה|נמחקו|נקבע|נקבעה) בהצלחה(?![א-ת])/gu
+// "לסיכום," opening a line that has more after it.
+const IN_SUM = /(^|\n)(?:לסיכום|בסיכומו של דבר|לסיכומו של דבר),\s+(?=\S)/gu
 const EXTRA_CLOSER = new RegExp(
   '^(?:' +
     [
@@ -62,6 +70,9 @@ function guardPass(text, { first, last }) {
     .map((l) => (LIST_LINE.test(l) ? l : l.replace(SPACED_HYPHEN, '$1, ')))
     .join('\n')
     .replace(NOTE_THAT, '$1')
+    .replace(ASK_HAAM, '$1')
+    .replace(SUCCESS, '$1')
+    .replace(IN_SUM, '$1')
   if (first) {
     out = out.replace(EXTRA_OPENER, '')
     const cut = out.replace(REPEAT_BACK, '')
