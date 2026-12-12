@@ -564,10 +564,10 @@ ${await askGemini(question)}`
   },
   {
     name: 'get_weather',
-    description: 'מזג אוויר נוכחי ותחזית לימים הקרובים לעיר או אזור (בישראל ובעולם). ל"מה מזג האוויר בתל אביב?", "ירד גשם מחר?".',
-    parameters: obj({ city: str('שם העיר או היישוב (בעברית או באנגלית)') }),
-    async run({ city }) {
-      return services.getWeather(city)
+    description: 'מזג אוויר נוכחי ותחזית לימים הקרובים לעיר או אזור (בישראל ובעולם). ל"מה מזג האוויר בתל אביב?", "ירד גשם מחר?". בלי עיר: איפה שהוא נמצא (המיקום האחרון ששיתף, אחרת העיר שלו), אז אל תשאל "באיזו עיר?".',
+    parameters: obj({ city: str('שם העיר או היישוב (בעברית או באנגלית). ריק = איפה שהוא נמצא') }, []),
+    async run({ city } = {}) {
+      return services.getWeather(String(city || '').trim() || state.location?.city || config.briefCity)
     },
   },
   {

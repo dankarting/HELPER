@@ -79,6 +79,29 @@ ok(got && got.min === 14 && got.max === 21 && got.text === 'מעונן חלקי�
 ok((await weatherToday('חיפה', { fetchFn: async () => { throw new Error('offline') } })) === null, 'a failed fetch gives no weather, never an error')
 ok((await weatherToday('', { fetchFn: fakeFetch })) === null, 'no place, no weather')
 
+// ── the weather tool without a city asks nothing: it uses where he is ────────
+{
+  const { tools: allTools } = await import('./tools.js')
+  const { state } = await import('./store.js')
+  const weatherTool = allTools.find((t) => t.name === 'get_weather')
+  const asked = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => (asked.push(decodeURIComponent(String(url))), { ok: true, json: async () => ({ results: [] }) })
+  try {
+    await weatherTool.run({})
+    ok(asked.some((u) => u.includes(`name=${config.briefCity}`)), 'no city and no location: his home city')
+    state.location = { city: 'עכו', at: Date.now() }
+    await weatherTool.run({ city: '' })
+    ok(asked.some((u) => u.includes('name=עכו')), 'no city: his last shared location')
+    await weatherTool.run({ city: 'אילת' })
+    ok(asked.some((u) => u.includes('name=אילת')), 'a city he names wins')
+    ok(!weatherTool.parameters.required?.includes('city'), 'the city is optional')
+  } finally {
+    globalThis.fetch = realFetch
+    delete state.location
+  }
+}
+
 // ── lessons text ─────────────────────────────────────────────────────────────
 ok(lessonsOnly('יום ראשון:\n08:10 שיעור 1: מתמטיקה') === '08:10 שיעור 1: מתמטיקה', 'timetable header is stripped')
 ok(lessonsOnly('ביום שישי אין שיעורים במערכת') === '', 'a free day gives nothing')
