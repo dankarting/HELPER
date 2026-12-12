@@ -43,13 +43,17 @@ const full = todayText(
   date
 )
 ok(full.startsWith('בוקר טוב. היום'), 'starts with a greeting and the day')
-ok(full.includes('ביומן:') && full.includes('- 09:00 פגישה עם מדריך'), 'has the calendar event')
+ok(full.includes('\nביומן: 09:00 פגישה עם מדריך.\n'), 'one event is a sentence, not a one-line list')
 ok(full.includes('משימות להיום:') && full.includes('- להגיש טופס') && full.includes('- לשלם חשבון (באיחור)'), 'has tasks, overdue marked')
 ok(full.includes('- 18:00 להתקשר לסבתא'), 'reminders count as tasks')
 ok(full.includes('שיעורים:') && full.includes('מתמטיקה'), 'has the lessons')
 ok(!full.includes('עבודה בהיסטוריה') && !full.includes('מטלות'), 'homework is not in it')
 ok(!full.includes('נצבר') && !full.includes('דיוג') && !full.includes('זרקתי'), 'none of the old extras')
 
+const two = todayText({ events: [{ when: '09:00', title: 'פגישה' }, { when: '17:30', title: 'אימון' }] }, date)
+ok(two.includes('ביומן:\n- 09:00 פגישה\n- 17:30 אימון'), 'two events are a list')
+ok(todayText({ tasks: [{ title: 'לשלם חשבון', overdue: true }] }, date).includes('משימות להיום: לשלם חשבון (באיחור).'), 'one task is a sentence, overdue marked')
+ok(todayText({ events: [{ when: '09:00', title: 'מה קורה?' }] }, date).includes('ביומן: 09:00 מה קורה?') && !todayText({ events: [{ when: '09:00', title: 'מה קורה?' }] }, date).includes('?.'), 'no full stop after a question mark')
 ok(todayText({ events: [], tasks: [], reminders: [], lessons: '' }, date) === '', 'nothing today -> no message')
 config.briefAlways = true
 ok(todayText({ events: [], tasks: [], reminders: [], lessons: '' }, date).includes('אין היום'), 'unless it is set to always send')

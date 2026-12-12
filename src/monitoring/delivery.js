@@ -37,11 +37,16 @@ export function briefMinutes() {
 // The "only today" morning message: calendar events, tasks and lessons, nothing else.
 export function todayText(day, today) {
   const lines = []
-  if (day.events?.length) lines.push('', 'ביומן:', ...day.events.map((e) => `- ${e.when} ${e.title}`))
-  const todo = [...(day.tasks || []).map((t) => `- ${t.title}${t.overdue ? ' (באיחור)' : ''}`), ...(day.reminders || []).map((r) => `- ${r.time} ${r.text}`)]
-  if (todo.length) lines.push('', 'משימות להיום:', ...todo)
+  // One thing is a sentence ("ביומן: 09:00 פגישה עם המדריך."); a list under a heading is for two or more.
+  const part = (label, items) => {
+    if (!items.length) return
+    if (items.length === 1 && !items[0].includes('\n')) lines.push('', `${label} ${/[.!?…]$/.test(items[0]) ? items[0] : `${items[0]}.`}`)
+    else lines.push('', label, ...items.map((i) => `- ${i}`))
+  }
+  part('ביומן:', (day.events || []).map((e) => `${e.when} ${e.title}`))
+  part('משימות להיום:', [...(day.tasks || []).map((t) => `${t.title}${t.overdue ? ' (באיחור)' : ''}`), ...(day.reminders || []).map((r) => `${r.time} ${r.text}`)])
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
-  if (day.groups?.length) lines.push('', 'מהקבוצות:', ...day.groups.map((g) => `- ${g}`))
+  part('מהקבוצות:', day.groups || [])
   const weather = weatherSentence(day.weather)
   if (!lines.length) return config.briefAlways ? `בוקר טוב.${weather ? ` ${weather}` : ''} אין היום יומן, משימות או שיעורים.` : ''
   return [`בוקר טוב. היום ${today.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}:`, ...(weather ? [weather] : []), ...lines].join('\n')
