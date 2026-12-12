@@ -75,6 +75,15 @@ assert.equal(modelCalls, 1, 'the repeat was stopped before the model')
 assert.equal(sent.length, 1)
 ok('3. duplicate event: handled once; the repeat is stopped by dedup before the model')
 
+// ---- 4a. the brief turned on in the evening: no "בוקר טוב" at night, it starts the next morning ----
+load().brief.lastDate = ''
+sent = []
+at(20, 30, 1)
+await mon.tick()
+assert.equal(sent.filter((t) => t.startsWith('בוקר טוב')).length, 0, 'a first brief at 20:30 is held for the morning')
+assert.ok(load().brief.lastDate, 'and today counts as done')
+ok('4a. a brief first turned on in the evening waits for the next morning')
+
 // ---- 4. the edges of quiet hours ----
 load().brief.lastDate = ''
 sent = []

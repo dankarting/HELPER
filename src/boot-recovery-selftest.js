@@ -72,6 +72,8 @@ function envFor(mode, dir) {
     VOICE_PORT: String(port + 1),
     PC_BRIDGE_PORT: '0',
     QUIET_HOURS: '',
+    // No morning brief here (08:00 is the default now): the notices must wait in the brief notes whatever the hour.
+    DAILY_BRIEF_TIME: 'off',
     MESSAGE_BUDGET: '',
     NOTICE_LEARNING: '',
     NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${AS_SERVER} --import ${pathToUrl(REGISTER)}`.trim(),

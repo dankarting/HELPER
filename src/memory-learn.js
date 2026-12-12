@@ -1,10 +1,13 @@
-// Learns lasting facts from what the user writes, as candidates the user must approve (see memory.js).
+// Learns lasting facts from what the user writes (see memory.js).
 //
-// Two rules keep this from becoming a way to poison the memory:
-//  - the only input is the user's own message. Web pages, mail, files and tool results never reach this module;
-//  - nothing is saved here. A candidate becomes a fact only through memory_confirm, which the user approves.
+// A personal assistant remembers what you tell it without asking every time (Naor, 12 Dec 2026). So a learned fact is
+// saved straight away, as source 'auto' (the first to go when memory is full), except:
+//  - health facts, which still wait as candidates for his yes through memory_confirm;
+//  - everything, when MEMORY_AUTO_SAVE=off: then every fact is a candidate, as before.
+// The only input is the user's own message: web pages, mail, files and tool results never reach this module, and
+// anything that looks like a secret is refused.
 import { config } from './config.js'
-import { addCandidate, CATEGORIES, looksSecret } from './memory.js'
+import { addCandidate, addFact, CATEGORIES, looksSecret } from './memory.js'
 
 const MIN_CHARS = 18
 const MAX_CHARS = 1500
@@ -52,11 +55,17 @@ export async function learnFrom(userText, { askFn, now = Date.now(), force = fal
   lastRun = now
   const ask = askFn ?? (await import('./llm.js')).ask
   const proposed = []
+  const auto = config.memoryAutoSave !== false
   for (const item of parseFacts(await ask(INSTRUCTIONS, userText))) {
     if (looksSecret(item.fact)) continue
     try {
+      if (auto && item.category !== 'health') {
+        const r = addFact(item.fact, { category: item.category, importance: item.importance, source: 'auto', now })
+        if (r.status !== 'duplicate') proposed.push({ id: r.id, fact: item.fact, saved: true })
+        continue
+      }
       const r = addCandidate(item.fact, { category: item.category, importance: item.importance, now })
-      if (r.status === 'proposed') proposed.push({ id: r.id, fact: item.fact })
+      if (r.status === 'proposed') proposed.push({ id: r.id, fact: item.fact, saved: false })
     } catch {
       // A fact that fails the checks (too long, looks like a secret) is simply not proposed.
     }

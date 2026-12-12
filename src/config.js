@@ -103,8 +103,9 @@ const build = () => ({
     promptCache: env('LLM_PROMPT_CACHE', 'on') !== 'off',
   },
   botName: env('BOT_NAME', 'Helper'),
-  briefTime: env('DAILY_BRIEF_TIME'),
-  briefAlways: env('DAILY_BRIEF_ALWAYS') === 'true',
+  // Naor asked (12 Dec 2026) for a summary every morning at 8: that is the default now. DAILY_BRIEF_TIME=off turns it off.
+  briefTime: env('DAILY_BRIEF_TIME', '08:00').toLowerCase() === 'off' ? '' : env('DAILY_BRIEF_TIME', '08:00'),
+  briefAlways: env('DAILY_BRIEF_ALWAYS', 'true') !== 'false',
   // The morning message holds only today: calendar events, tasks and lessons. Night alerts go out separately.
   briefOnlyToday: env('DAILY_BRIEF_ONLY_TODAY', 'true') !== 'false',
   // Quiet monitoring (src/monitoring). Every default works with nothing set.
@@ -269,6 +270,9 @@ const build = () => ({
   },
   // People, places and things he talks about (src/entities.js). ENTITIES=off removes the tools and the prompt block.
   entities: env('ENTITIES', 'on') !== 'off',
+  // Lasting facts he mentions in passing are saved by themselves (src/memory-learn.js), except health, which still waits
+  // for his yes. MEMORY_AUTO_SAVE=off brings back an approval for every learned fact.
+  memoryAutoSave: env('MEMORY_AUTO_SAVE', 'on').toLowerCase() !== 'off',
   agent: {
     showPlan: ['on', '1', 'true', 'yes'].includes(env('AGENT_SHOW_PLAN').toLowerCase()),
     maxSteps: Number(env('AGENT_MAX_STEPS')) > 0 ? Math.max(6, Math.min(60, Number(env('AGENT_MAX_STEPS')))) : 0,

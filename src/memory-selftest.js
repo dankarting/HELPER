@@ -144,6 +144,7 @@ const fake = async (system, user) => {
     { fact: 'אוהב קפה שחור', category: 'bogus-category', importance: 99 },
   ])
 }
+config.memoryAutoSave = false
 _resetLearnClock()
 const proposed = await learnFrom('אני לומד מדעי המחשב ואוהב קפה שחור, הסיסמה שלי hunter2', { askFn: fake, force: true })
 ok(proposed.length === 2, 'two candidates proposed, the secret one dropped')
@@ -176,6 +177,29 @@ ok(skipped.length === 0 && lightCalls === 1, 'memoryLearn off still proposes not
 config.memoryLearn = undefined
 config.llm.light = false
 mem.rejectCandidates()
+
+// ── auto-save (the default): facts are saved by themselves, health still waits for his yes ──
+config.memoryAutoSave = true
+_resetLearnClock()
+const autoAsk = async () =>
+  JSON.stringify([
+    { fact: 'גר בחיפה', category: 'routine', importance: 3 },
+    { fact: 'אלרגי לבוטנים', category: 'health', importance: 5 },
+    { fact: 'הקוד שלו 482913771', category: 'tech', importance: 3 },
+  ])
+const autoBefore = state.memory.length
+const autoRes = await learnFrom('אני גר בחיפה ואני אלרגי לבוטנים', { askFn: autoAsk, now: t1 + 200_000 })
+const saved = state.memory.find((m) => m.fact === 'גר בחיפה')
+ok(saved && saved.source === 'auto', 'a lasting fact is saved by itself, marked auto')
+ok(!state.memory.some((m) => m.fact.includes('בוטנים')) && mem.pending().some((c) => c.fact.includes('בוטנים')), 'a health fact waits for his yes')
+ok(!state.memory.some((m) => /482913771/.test(m.fact)) && !mem.pending().some((c) => /482913771/.test(c.fact)), 'a secret is still refused')
+ok(state.memory.length === autoBefore + 1 && autoRes.filter((r) => r.saved).length === 1, 'learnFrom reports what it saved')
+_resetLearnClock()
+const again = await learnFrom('אני גר בחיפה ואני אלרגי לבוטנים', { askFn: autoAsk, now: t1 + 300_000 })
+ok(state.memory.length === autoBefore + 1 && !again.some((r) => r.saved), 'the same fact twice is not saved twice')
+state.memory = state.memory.filter((m) => m.fact !== 'גר בחיפה')
+mem.rejectCandidates()
+config.memoryAutoSave = undefined
 
 // ── the tools the model sees ─────────────────────────────────────────────────
 ok(memoryTools.every((t) => tools.includes(t)), 'memory tools are core tools')

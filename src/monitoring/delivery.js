@@ -19,6 +19,9 @@ export const sourceLabel = (source) => {
 // Appendix A: one line of what happened, one line of source and time. No greeting.
 export const formatAlert = (urgent, event, summary) => `${urgent ? 'דחוף' : 'עדכון'} - ${sourceLabel(event.source)}\n${summary || event.title}\nמקור: ${event.source} - ${hhmm(event.occurred_at)}`
 
+// How late after its time the very first brief may still go out (see brief()).
+const FIRST_BRIEF_LATE_MIN = 180
+
 // When the morning brief goes out, in minutes after midnight, or null when nothing is set.
 // DAILY_BRIEF_TIME inside quiet hours waits for them to end: max(DAILY_BRIEF_TIME, QUIET_HOURS.end).
 export function briefMinutes() {
@@ -196,6 +199,13 @@ export function createDelivery(deps) {
     const t = now()
     const today = t.toDateString()
     if (s.brief.lastDate === today || t.getHours() * 60 + t.getMinutes() < at) return false
+    // The very first brief, when the brief was just turned on late in the day (a deploy in the evening), waits for the
+    // next morning: "בוקר טוב" at 20:30 is the wrong first impression. Later days keep the usual catch-up.
+    if (!s.brief.lastDate && t.getHours() * 60 + t.getMinutes() > at + FIRST_BRIEF_LATE_MIN) {
+      s.brief.lastDate = today
+      persist()
+      return false
+    }
     const day = await buildBrief()
     s.brief.lastDate = today
     // The morning news, when it is set for about the same time, rides in the same message (deps.news, src/scheduler.js).
