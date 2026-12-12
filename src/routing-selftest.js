@@ -41,6 +41,15 @@ const CASES = [
   ['תפתח יוטיוב', 'open'],
   ['תזמין לי מונית הביתה בגט', 'run_on_phone'],
   ['תכוון שעון מעורר ל-7', 'run_on_phone'],
+  ['תעיר אותי בשש וחצי', 'run_on_phone'],
+  ['תדליק את הפנס', 'run_on_phone'],
+  ['כמה אחוז יש לי?', 'run_on_phone'],
+  ['מי התקשר אליי?', 'run_on_phone'],
+  ['תעביר למצב טיסה', 'run_on_phone'],
+  ['תכבה את הבלוטוס', 'run_on_phone'],
+  ['תפתח את ביט', 'run_on_phone'],
+  ['תפתח אינסטגרם', 'run_on_phone'],
+  ['תכוון טיימר ל-10 דקות', 'run_on_phone'],
   ['תפעיל בטלוויזיה את נפוליאון בסטרימיו', 'tv_play'],
   ['תכבה את האור בסלון', 'google_home_control'],
   ['תצייר לי תמונה של חתול אסטרונאוט', 'create_image'],
@@ -72,6 +81,9 @@ const CASES = [
 for (const [text, tool] of CASES) ok(routed(tool, pickDomains(text)), `"${text}" reaches ${tool}`)
 
 // ── small talk stays small ───────────────────────────────────────────────────
+// near misses: Hebrew words that only contain a phone word stay off the phone
+for (const text of ['ביטחון עצמי זה חשוב', 'יש לי ביטוח רכב?', 'מה התחביב שלך?']) ok(!pickDomains(text).has('phone'), `"${text}" does not open the phone`)
+
 for (const text of ['מה נשמע?', 'תודה אחי', 'סבבה', 'מה דעתך על זה?']) {
   const d = pickDomains(text)
   ok(!d.has('pc') && !d.has('tv') && !d.has('phone') && !d.has('create'), `"${text}" opens no device domain`)
