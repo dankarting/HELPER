@@ -20,6 +20,7 @@ const TESTS = [
   'src/instance-lock-selftest.js',
   'src/toolkit/_selftest.js',
   'src/memory-selftest.js',
+  'src/work-reaction-selftest.js',
   'src/learning-selftest.js',
   'src/audit-selftest.js',
   'src/fast-commands-selftest.js',

@@ -157,6 +157,9 @@ const build = () => ({
   routing: env('TOOL_ROUTING', 'on') !== 'off',
   // Off until the existing voice has passed a listening check. WhatsApp only.
   whatsappSpokenReplies: env('WHATSAPP_SPOKEN_REPLIES') === 'on',
+  // The reaction on his message while Helper works: slow = a thinking face only when it takes a while, then off;
+  // always = the old 🤔 then ✅ on every message; off = none (src/work-reaction.js).
+  whatsappWorkReaction: env('WHATSAPP_WORK_REACTION', 'slow').toLowerCase(),
   // Speech can live on a different provider than the chat model; it defaults to the same one.
   voice: {
     baseUrl: (env('VOICE_BASE_URL') || env('LLM_BASE_URL', 'https://api.openai.com/v1')).replace(/\/+$/, ''),

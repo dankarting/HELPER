@@ -62,6 +62,7 @@ import { createEventFeed, eventsConfig } from './panel-events.js'
 import { createExecutor } from './panel-execute.js'
 import { panelContext } from './panel-scopes.js'
 import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat, recoverInstinct, flushInstinctRecovery, instinctRecoveryPending, reconcileInstinctRecovery } from './instinct.js'
+import { workReaction } from './work-reaction.js'
 import { approvalScope, preApproved, remember, parseAnswer, answerHint, toolLabel, trustCommand, noteOutcome } from './approvals.js'
 
 if (!config.llm.apiKey || !config.llm.model) {
@@ -359,8 +360,9 @@ const wa = await startWhatsApp(async (m) => {
     // The message gets a thinking face the moment work starts, swapped for a check mark once the answer has landed.
     let reacted = false
     let answered = false
-    const react = (emoji) => ((reacted = true), wa.react(state.owner.jid, m.key, emoji))
-    await wa.react(state.owner.jid, m.key, '🤔').catch(() => {})
+    // A quick answer gets no reaction; a slow one a thinking face that comes off (src/work-reaction.js).
+    const work = workReaction({ mode: config.whatsappWorkReaction, react: (emoji) => wa.react(state.owner.jid, m.key, emoji) })
+    const react = (emoji) => (work.yield(), (reacted = true), wa.react(state.owner.jid, m.key, emoji))
     try {
       const input = await prepare({ text, media: await m.getMedia() })
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
@@ -416,7 +418,7 @@ const wa = await startWhatsApp(async (m) => {
     } finally {
       clearInterval(typing)
       // An emoji the model chose as its answer stays. After an error the thinking face just comes off.
-      if (!reacted) wa.react(state.owner.jid, m.key, answered ? '✅' : '').catch(() => {})
+      if (!reacted) work.finish(answered)
     }
     await compact().catch((e) => console.log(`[compact] ${e.message}`))
     if (activeTurn?.ac === ac) activeTurn = null
