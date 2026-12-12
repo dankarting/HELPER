@@ -38,5 +38,12 @@ ok(asks.answerFor('👍', 'A7') === null, 'after half an hour it is not an answe
 asks.asked(null, 'לשלוח?')
 ok(asks.answerFor('👍', null) === null, 'no id, nothing to match')
 
+t = 5_000_000
+asks.asked('C1', 'לבטל את הפגישה?')
+asks.offered('C2', '⏰ *תזכורת:* לקחת כביסה')
+ok(asks.answerFor('👍', 'C1')?.text === 'כן', 'a reminder that lands after the question does not cancel it')
+asks.offered('C3', 'דיברת כבר עם דני על השבוע הבא?')
+ok(asks.answerFor('👍', 'C3')?.text === 'כן', 'a follow-up question Helper sent on its own can be answered with 👍')
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

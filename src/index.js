@@ -601,7 +601,7 @@ function askOnce(question, media, scope) {
   })
 }
 
-const outbox = createOutbox((text) => wa.send(state.owner.jid, text))
+const outbox = createOutbox((text) => wa.send(state.owner.jid, text).then((id) => (asks.offered(id, text), id)))
 // Once an hour: a daily encrypted backup to Drive, when a passphrase is set (src/backup.js).
 setInterval(() => backupTick((text) => notify(text)).catch((e) => console.log(`[backup] ${e.message}`)), 3600 * 1000).unref()
 setTimeout(() => backupTick((text) => notify(text)).catch(() => {}), 5 * 60000).unref()

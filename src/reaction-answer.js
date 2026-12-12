@@ -15,6 +15,11 @@ export function createAskTracker({ now = () => Date.now() } = {}) {
     asked(id, reply) {
       last = id && lastAskedQuestion([{ role: 'assistant', content: String(reply || '') }]) ? { id, at: now(), text: String(reply) } : null
     },
+    // A message Helper sent on its own ("בדקת כבר עם דני?"): it becomes the open question only if it asks one, so a
+    // reminder that lands mid-conversation does not cancel the question the chat reply asked.
+    offered(id, text) {
+      if (id && lastAskedQuestion([{ role: 'assistant', content: String(text || '') }])) last = { id, at: now(), text: String(text) }
+    },
     // 'כן' / 'לא' with the question, for a reaction on that question; null for anything else. Answers once.
     answerFor(reaction, targetId) {
       if (!last || !targetId || targetId !== last.id || now() - last.at > WINDOW) return null
