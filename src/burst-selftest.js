@@ -121,5 +121,27 @@ const msg = (text, extra = {}) => ({ text, joinable: true, group: 0, ...extra })
   ok(g.length === 1 && c.now() === t0, 'quietMs 0: every message alone, no wait')
 }
 
+// He deletes a message before it is answered: it is taken out, and the next one gets its own turn.
+{
+  const c = clock()
+  const b = createBurst({ quietMs: 1500, maxMs: 6000, ...c })
+  const a = b.add(msg('תזמין פיצה', { msgId: 'A' }))
+  const d = b.add(msg('בעצם לא משנה', { msgId: 'D' }))
+  ok(b.dropId('D') === d && d.revoked === true, 'a waiting message is found by its id and marked')
+  ok(b.dropId('D') === null && b.dropId('Z') === null && b.dropId(undefined) === null, 'unknown or already gone: nothing')
+  const g = await b.take(a)
+  ok(g.length === 1 && g[0] === a, 'the deleted one is not answered with the one before it')
+  ok((await b.take(d)) === null, 'and its own turn finds nothing to answer')
+}
+{
+  const c = clock()
+  const b = createBurst({ quietMs: 1500, maxMs: 6000, ...c })
+  const a = b.add(msg('תזמין פיצה', { msgId: 'A' }))
+  c.at(500, () => b.dropId('A'))
+  c.at(800, () => b.add(msg('תזמין סושי', { msgId: 'B' })))
+  ok((await b.take(a)) === null, 'deleted while its turn waited for the rest: not answered')
+  ok(b.size() === 1, 'the message after it still waits for its own turn')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

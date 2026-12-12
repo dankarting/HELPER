@@ -227,6 +227,17 @@ const wa = await startWhatsApp(async (m) => {
   // A message of his that this device could not decrypt (src/whatsapp.js). Told once an hour at most, and the second
   // time in an hour with what fixes it for good.
   if (m.unreadable) return tellUnreadable(m.unreadable)
+  // He deleted a message for everyone. Still waiting: it is not answered. Being answered on its own: the turn stops
+  // quietly, as if he had said stop. Already answered, or answered together with other messages: nothing changes.
+  if (m.revoked) {
+    const waitingItem = burst.dropId(m.revoked)
+    if (waitingItem) console.log('[whatsapp] a deleted message was taken out before its turn')
+    else if (activeTurn?.ids?.length === 1 && activeTurn.ids[0] === m.revoked) {
+      console.log('[whatsapp] the message being answered was deleted; stopping that turn')
+      activeTurn.ac.abort()
+    }
+    return
+  }
   let text = m.text.trim()
 
   // A reaction answers a pending approval: thumbs-up approves, thumbs-down cancels. Otherwise a 👍/👎 on the question
@@ -374,13 +385,13 @@ const wa = await startWhatsApp(async (m) => {
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
-    if (!group) return // answered together with an earlier message
+    if (!group) return item.revoked ? settle('skipped') : undefined // deleted by him, or answered together with an earlier message
     if (epoch !== stopEpoch) return settle('stopped')
     joined = group.slice(1).map((g) => g.msgId).filter(Boolean)
     const turnText = joinTexts(group)
     const ac = new AbortController()
     let finish
-    activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId }
+    activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId, ids: [msgId, ...joined] }
     wa.typing(state.owner.jid)
     // A long turn (search, several pages) outlasts one typing indicator.
     const typing = setInterval(() => wa.typing(state.owner.jid), 8000)

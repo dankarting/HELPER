@@ -29,6 +29,8 @@ export function createBurst({ quietMs = 1500, maxMs = 6000, sleep = (ms) => new 
       const start = now()
       for (;;) {
         const i = waiting.indexOf(item)
+        // Deleted by him while its turn waited for the rest: not answered; the messages after it get their own turn.
+        if (i < 0) return null
         let last = item.at
         for (let j = i + 1; j < waiting.length && fits(item, waiting[j]); j++) last = waiting[j].at
         const left = Math.min(quietMs - (now() - last), maxMs - (now() - start))
@@ -36,10 +38,19 @@ export function createBurst({ quietMs = 1500, maxMs = 6000, sleep = (ms) => new 
         await sleep(left)
       }
       const i = waiting.indexOf(item)
+      if (i < 0) return null
       const group = [item]
       for (let j = i + 1; j < waiting.length && fits(item, waiting[j]); j++) group.push(waiting[j])
       waiting = waiting.filter((x) => !group.includes(x))
       return group
+    },
+    // A message he deleted before its turn: taken out by its id, and marked so its turn knows. The item, or null.
+    dropId(msgId) {
+      const item = waiting.find((x) => msgId && x.msgId === msgId)
+      if (!item) return null
+      item.revoked = true
+      this.drop(item)
+      return item
     },
     size: () => waiting.length,
   }

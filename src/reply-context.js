@@ -41,6 +41,13 @@ export function readEdit(content, { editType = 14, normalize = (m) => m, ours = 
   return String(textOf(normalize(p.editedMessage)) || '').trim()
 }
 
+// The id of a message of his that he deleted for everyone, or ''.
+export function readRevoke(content, { revokeType = 0, ours = () => false } = {}) {
+  const p = content?.protocolMessage
+  if (!p || p.type !== revokeType || !p.key?.id || ours(p.key.id)) return ''
+  return p.key.id
+}
+
 export function withReplyContext(text, { quoted: raw, quotedMine, forwarded, edited, english } = {}) {
   const notes = []
   const quoted = raw ? clip(oneLine(raw)) : ''

@@ -9,7 +9,7 @@ import { DATA_DIR } from './config.js'
 import { state as store, save } from './store.js'
 import { ingestGroupMetadata, syncParticipatingGroups, isSchoolworkGroup } from './groups.js'
 import { readHomeworkMedia, quotedAndCaption } from './schoolwork-media.js'
-import { readContext, readEdit } from './reply-context.js'
+import { readContext, readEdit, readRevoke } from './reply-context.js'
 import * as inflight from './inflight.js'
 
 const CATCH_UP = 12 * 3600
@@ -411,7 +411,9 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
         // a message of its own, marked as a correction (src/reply-context.js). Before, the edit was dropped.
         const editedText = readEdit(content, { editType: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT, normalize: normalizeMessageContent, ours: (id) => sent.has(id), textOf: textOfContent })
         const text = editedText || content?.conversation || content?.extendedTextMessage?.text || part?.caption || pin?.comment || pin?.caption || ''
-        const handled = reaction !== null ? Boolean(reaction) : Boolean(text || part || location) && !text.startsWith(BOT_MARK)
+        // He deleted a message for everyone: if it is still waiting, it is not answered (src/index.js).
+        const revoked = readRevoke(content, { revokeType: proto.Message.ProtocolMessage.Type.REVOKE, ours: (id) => sent.has(id) })
+        const handled = reaction !== null ? Boolean(reaction) : revoked ? true : Boolean(text || part || location) && !text.startsWith(BOT_MARK)
         // In flight from the same save that marks it seen, so a crash in between cannot lose it in silence.
         let tracked = false
         try {
@@ -434,6 +436,10 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           continue
         }
         if (!handled) continue
+        if (revoked) {
+          run({ ...base(), text: '', revoked, getMedia: async () => null })
+          continue
+        }
         // Downloaded lazily, so media from chats the bot ignores is never fetched.
         const getMedia = async () => {
           if (!part) return null

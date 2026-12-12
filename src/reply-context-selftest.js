@@ -1,5 +1,5 @@
 // node src/reply-context-selftest.js: a swipe-reply keeps what it answers, a forward is marked as not his words.
-import { readContext, readEdit, withReplyContext } from './reply-context.js'
+import { readContext, readEdit, readRevoke, withReplyContext } from './reply-context.js'
 
 let passed = 0
 let failed = 0
@@ -45,6 +45,9 @@ ok(readEdit(editMsg, { ours: (id) => id === 'X1' }) === '', 'an edit of a messag
 ok(readEdit({ protocolMessage: { type: 0, key: { id: 'X2' } } }) === '', 'a delete or another protocol message is not an edit')
 ok(readEdit({ conversation: 'שלום' }) === '', 'a plain message is not an edit')
 ok(readEdit({ protocolMessage: { type: 14, key: { id: 'X3' }, editedMessage: { extendedTextMessage: { text: ' עם קישור ' } } } }) === 'עם קישור', 'an edited text with a link preview is read')
+ok(readRevoke({ protocolMessage: { type: 0, key: { id: 'R1' } } }) === 'R1', 'a delete for everyone gives the id')
+ok(readRevoke({ protocolMessage: { type: 0, key: { id: 'R1' } } }, { ours: () => true }) === '', 'deleting a message of ours is not his')
+ok(readRevoke(editMsg) === '' && readRevoke({ conversation: 'x' }) === '', 'an edit or a plain message is not a delete')
 ok(withReplyContext('שלום', {}) === 'שלום', 'a plain message is untouched')
 ok(Object.keys(readContext({ conversation: 'שלום' }, textOf)).length === 0, 'no context, nothing read')
 ok(Object.keys(readContext(undefined, textOf)).length === 0, 'no content, nothing read')
