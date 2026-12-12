@@ -108,6 +108,7 @@ const TESTS = [
   'src/vault-leak-selftest.js',
   'src/github-write-selftest.js',
   'scripts/setup-selftest.mjs',
+  'src/mcp-selftest.js',
 ]
 
 // A test that passes with parts skipped (no python, no venv…) is not a full pass. Each child's skips are counted

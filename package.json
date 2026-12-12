@@ -27,6 +27,7 @@
     "check:backup-archive": "node src/backup-archive-selftest.js",
     "check:notices": "node src/notice-learning-selftest.js",
     "check:style": "node src/style-selftest.js",
+    "check:mcp": "node src/mcp-selftest.js",
     "check:voice": "node src/voice-quality-selftest.js",
     "audit:voice": "node scripts/voice-audit.mjs",
     "check:answers": "node src/answers-selftest.js",

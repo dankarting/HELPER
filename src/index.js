@@ -20,6 +20,8 @@ import { DESIGN_PROMPT } from './discord-guild.js'
 import { parseCommand } from './commands.js'
 import { fastCommand, fastAction } from './fast-commands.js'
 import { loadUserTools } from './tool-builder.js'
+import { startMcp, mcpStatus } from './mcp.js'
+import { registerTool, hasToolNamed } from './toolkit/registry.js'
 import { status } from './status.js'
 import { maskSettingsUrl, startUi } from './ui.js'
 import { wakeEnabled, wakePc } from './wake.js'
@@ -138,6 +140,7 @@ const EXAMPLES = `*דברים לנסות*
 • לשלוח לי תמונה של דף עבודה, PDF או הודעה קולית`
 const HELP = `*פקודות*
 /status - מה מחובר ואחרי מה אני עוקב
+/mcp - שירותי MCP שמחוברים ומה לא עלה
 /doctor (או "מה לא עובד") - מה תקוע עכשיו ומה מתקן את זה
 /trust - על מה הפסקתי לשאול "כן?" (ואיך להחזיר)
 /wake - מדליק את המחשב מרחוק
@@ -299,6 +302,7 @@ const wa = await startWhatsApp(async (m) => {
   // Only a command typed by the owner here reaches the watch registry. Nothing read from mail or the web can.
   if (text === '/watch' || text.startsWith('/watch ')) return wa.send(state.owner.jid, await monitoring.command(text))
   if (text === '/status') return wa.send(state.owner.jid, status(wa.connectedSince()))
+  if (text === '/mcp') return wa.send(state.owner.jid, mcpStatus())
   // "/doctor" / "מה לא עובד": what is broken and what fixes it, no model (src/doctor.js).
   if (parseDoctor(text)) return wa.send(state.owner.jid, await doctorNow())
   if (text === '/compact') {
@@ -607,6 +611,8 @@ const scheduledTask = (instruction, { noAsk = false } = {}) => {
 // Quiet monitoring owns mail, calendar and the morning brief. Its only way out is a message to the owner.
 // The tools HELPER wrote for itself and Naor approved come back with it, each checked again before it loads.
 if (config.learning) loadUserTools().then((n) => n && console.log(`[tools] נטענו ${n} כלים שהעוזר כתב לעצמו`)).catch((e) => console.log(`[tools] ${e.message}`))
+// MCP servers he listed in data/mcp.json (src/mcp.js): their tools wait behind tool_search, and ask before they act.
+startMcp({ dataDir: DATA_DIR, register: registerTool, taken: hasToolNamed }).then((r) => r.tools && console.log(`[mcp] ${r.tools} כלים מ-${r.servers} שירותים`)).catch((e) => console.log(`[mcp] ${e.message}`))
 
 const monitoring = createMonitoring({
   send: (text) => wa.send(state.owner.jid, text),
