@@ -34,8 +34,9 @@ export function readContext(content, textOf = plainText) {
   return out
 }
 
-export function withReplyContext(text, { quoted, quotedMine, forwarded, english } = {}) {
+export function withReplyContext(text, { quoted: raw, quotedMine, forwarded, english } = {}) {
   const notes = []
+  const quoted = raw ? clip(oneLine(raw)) : ''
   if (quoted)
     notes.push(english ? `He is replying to ${quotedMine ? 'your' : 'this'} message: "${quoted}"` : `הוא עונה על ${quotedMine ? 'ההודעה שלך' : 'ההודעה'}: "${quoted}"`)
   if (forwarded) notes.push(english ? 'He forwarded this from someone else; these are not his words' : 'הוא העביר את זה ממישהו אחר; אלה לא המילים שלו')

@@ -66,6 +66,7 @@ import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat
 import { workReaction } from './work-reaction.js'
 import { createBurst, joinTexts } from './burst.js'
 import { withReplyContext } from './reply-context.js'
+import { createAskTracker } from './reaction-answer.js'
 import { thanksReaction } from './thanks.js'
 import { approvalScope, preApproved, remember, parseAnswer, answerHint, toolLabel, trustCommand, noteOutcome } from './approvals.js'
 
@@ -204,6 +205,8 @@ save()
 recoverInstinct()
 if (strandedAtBoot) console.log(`[inflight] ${strandedAtBoot} message(s) were mid-handling at the last stop; owner will be told, nothing replayed`)
 
+// His last reply's question, for a 👍/👎 that answers it (src/reaction-answer.js).
+const asks = createAskTracker()
 const wa = await startWhatsApp(async (m) => {
   if (!state.owner) {
     if (!pairCode || !m.text.includes(pairCode)) return
@@ -224,17 +227,22 @@ const wa = await startWhatsApp(async (m) => {
   // A message of his that this device could not decrypt (src/whatsapp.js). Told once an hour at most, and the second
   // time in an hour with what fixes it for good.
   if (m.unreadable) return tellUnreadable(m.unreadable)
-  const text = m.text.trim()
+  let text = m.text.trim()
 
-  // A reaction only ever answers a pending approval: thumbs-up approves, thumbs-down cancels, anything else is ignored.
+  // A reaction answers a pending approval: thumbs-up approves, thumbs-down cancels. Otherwise a 👍/👎 on the question
+  // his last reply asked is his yes/no to it (src/reaction-answer.js), and anything else is ignored.
   if (m.reaction) {
     const answer = APPROVE.includes(m.reaction) ? true : DENY.includes(m.reaction) ? false : null
     if (pendingConfirm && answer !== null) {
       const resolve = pendingConfirm
       pendingConfirm = null
       resolve(answer)
+      return
     }
-    return
+    const said = pendingConfirm ? null : asks.answerFor(m.reaction, m.reactedTo)
+    if (!said) return
+    m = { ...m, reaction: undefined, text: said.text, quoted: said.question.slice(0, 300), quotedMine: true }
+    text = said.text
   }
   // A message of his counts toward notices he was sent. This does not touch follow-up pacing (src/proactive.js).
   noticeEngaged()
@@ -398,6 +406,7 @@ const wa = await startWhatsApp(async (m) => {
       }
       // A spoken message gets a spoken answer, and in "always" voice mode so does a typed one.
       // The opt-in path keeps a full companion when speech cannot carry the whole answer.
+      const textBefore = wa.lastSentId()
       const delivery = spokenReply ? prepareWhatsAppSpeech(reply) : null
       const spoken = reply && wantsVoice ? await speak(delivery ? delivery.speech : reply, { prepared: Boolean(delivery) }).catch((e) => (console.log(`[voice] ${e.message}`), null)) : null
       if (delivery) {
@@ -417,6 +426,9 @@ const wa = await startWhatsApp(async (m) => {
         if (reply && (!spoken || /https?:\/\//.test(reply))) await wa.send(state.owner.jid, reply)
       }
       answered = true
+      // The text bubble this reply went out in, if one did, so a 👍 on its question is his yes.
+      const textId = wa.lastSentId()
+      asks.asked(textId !== textBefore ? textId : null, reply)
       settle(reacted && !reply ? 'reaction' : 'reply')
     } catch (e) {
       // Stopping is the user's own doing: no warning, the "עצרתי" has already been sent.

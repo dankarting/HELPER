@@ -427,7 +427,7 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
             .catch((e) => console.log(`[whatsapp] ${e.message}`))
         // An emoji reaction arrives as its own message; an empty one means the reaction was removed.
         if (reaction !== null) {
-          if (reaction) run({ ...base(), text: '', reaction, getMedia: async () => null })
+          if (reaction) run({ ...base(), text: '', reaction, reactedTo: content.reactionMessage.key?.id || null, getMedia: async () => null })
           continue
         }
         if (!handled) continue
@@ -487,14 +487,18 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
     return messageId
   }
 
+  let lastTextId = null
   return {
     async send(jid, text) {
       if (!ready) throw notConnected()
       let last
       for (let i = 0; i < text.length; i += 3500) last = await deliver(jid, { text: BOT_MARK + text.slice(i, i + 3500) })
+      if (last?.key?.id) lastTextId = last.key.id
       // The id WhatsApp knows the message by, for anyone who needs proof that it left.
       return last?.key?.id || null
     },
+    // The last text bubble sent, for a reaction that answers it (src/reaction-answer.js).
+    lastSentId: () => lastTextId,
     sendVoice(jid, ogg) {
       return sendTracked(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true })
     },

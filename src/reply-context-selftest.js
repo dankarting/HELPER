@@ -35,6 +35,7 @@ ok(readContext(reply).quoted === r.quoted, 'the default text reader reads the sa
 const long = readContext({ extendedTextMessage: { text: 'x', contextInfo: { quotedMessage: { conversation: 'א'.repeat(900) } } } }, textOf)
 ok(long.quoted.length <= 300, 'a long quote is clipped')
 
+ok(/^\[[^\]\n]*\]\nכן$/.test(withReplyContext('כן', { quoted: 'לבטל [את] הפגישה?\nאו לדחות?', quotedMine: true })), 'a quote given raw is made one clean line too')
 ok(withReplyContext('שלום', {}) === 'שלום', 'a plain message is untouched')
 ok(Object.keys(readContext({ conversation: 'שלום' }, textOf)).length === 0, 'no context, nothing read')
 ok(Object.keys(readContext(undefined, textOf)).length === 0, 'no content, nothing read')
