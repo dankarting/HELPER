@@ -246,7 +246,12 @@ export function memoryBlock(query = '', { now = Date.now(), english = false } = 
   if (!state.memory.length && !pending().length) return '(ריק)'
   const shown = retrieve(query, 14, now)
   touch(shown, now)
-  const lines = shown.map((m) => `#${m.id} ${m.fact}`)
+  // Facts that share a word with this message come first and say so, so the reply uses them instead of asking.
+  const q = new Set(tokens(query))
+  const isRelated = (m) => q.size > 0 && tokens(m.fact).some((t) => q.has(t))
+  const related = shown.filter(isRelated)
+  const tag = english ? ' (related to this message)' : ' (קשור להודעה הזאת)'
+  const lines = [...related.map((m) => `#${m.id} ${m.fact}${tag}`), ...shown.filter((m) => !related.includes(m)).map((m) => `#${m.id} ${m.fact}`)]
   const hidden = state.memory.length - shown.length
   if (hidden > 0) lines.push(english ? `(${hidden} more facts are stored; memory_search finds them)` : `(עוד ${hidden} עובדות שמורות; memory_search מחפש בהן)`)
   const waiting = pending()

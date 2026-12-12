@@ -80,6 +80,10 @@ ok(got.some((m) => m.fact.includes('כדורגל')), 'the relevant fact is retri
 ok(got.some((m) => m.id === 2000) && got.some((m) => m.id === 2001), 'importance-5 facts are always included')
 const block = mem.memoryBlock('מה כדאי לי לעשות עם כדורגל', { now: t0 })
 ok(block.includes('כדורגל') && /עוד \d+ עובדות/.test(block), 'the block says how many facts are not shown')
+ok(/^#\d+ מתעניין בכדורגל.*\(קשור להודעה הזאת\)/.test(block), 'a fact that shares a word with the message comes first and is marked')
+ok(block.split('\n').filter((l) => l.includes('(קשור להודעה הזאת)')).length === 1, 'only the related fact is marked')
+ok(!mem.memoryBlock('היי', { now: t0 }).includes('קשור להודעה'), 'a greeting marks nothing')
+ok(mem.memoryBlock('football', { now: t0, english: true }).includes('#') && !mem.memoryBlock('היי', { now: t0, english: true }).includes('related to this message'), 'the English block marks nothing on a greeting either')
 ok(mem.search('פיזיקה').some((m) => m.fact.includes('פיזיקה')), 'search finds a fact that retrieval left out')
 ok(mem.search('').length === 0, 'an empty search finds nothing')
 state.memory = []
