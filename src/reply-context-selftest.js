@@ -70,6 +70,25 @@ ok(captioned.text.endsWith('כמה זה עולה?') && !captioned.text.includes(
 ok((await prepare({ text: '', media: img })).text === 'מה יש בתמונה?', 'a plain photo is unchanged')
 fs.rmSync(tmp, { recursive: true, force: true })
 
+// A voice note that cannot be transcribed: one more try on a passing error, then plain words he can act on.
+{
+  const { transcribeForTest, COULD_NOT_HEAR, HEARD_NOTHING } = await import('./media.js')
+  const { humanError } = await import('./style.js')
+  let calls = 0
+  const flaky = async () => (++calls === 1 ? Promise.reject(new Error('תמלול נכשל, HTTP 503: busy')) : 'שלום')
+  ok((await transcribeForTest({}, { retryMs: 1, once: flaky })) === 'שלום' && calls === 2, 'a passing 503 is tried once more and works')
+  calls = 0
+  const down = async () => (calls++, Promise.reject(new Error('fetch failed')))
+  const e1 = await transcribeForTest({}, { retryMs: 1, once: down }).catch((e) => e)
+  ok(calls === 2 && e1.message === COULD_NOT_HEAR && humanError(e1) === COULD_NOT_HEAR, 'still down: he reads that the voice note was not heard')
+  calls = 0
+  const setup = async () => (calls++, Promise.reject(new Error('קיבלתי הודעה קולית, אבל תמלול לא מוגדר')))
+  const e2 = await transcribeForTest({}, { retryMs: 1, once: setup }).catch((e) => e)
+  ok(calls === 1 && /לא מוגדר/.test(e2.message), 'a setup problem is not retried and keeps its own words')
+  const e3 = await transcribeForTest({}, { retryMs: 1, once: async () => '' }).catch((e) => e)
+  ok(e3.message === HEARD_NOTHING, 'silence or noise: he is asked to say it again')
+}
+
 // What used to be dropped in silence now reaches the model as a note.
 {
   const vid = readShared({ videoMessage: { caption: 'תראה מה קרה בקארטינג' } })

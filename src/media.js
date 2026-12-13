@@ -94,13 +94,33 @@ const fileName = (mime = '') => (mime.includes('wav') ? 'voice.wav' : mime.inclu
 // Speech from the HELPER home screen on the TV (a short WAV), as text.
 export const transcribeAudio = (buffer, mime = 'audio/wav', { language = '', prompt = '' } = {}) => transcribe({ buffer, mime, language, prompt })
 
-async function transcribe(media) {
-  // STT_MODEL, when set, wins over ElevenLabs for understanding speech: it names a transcription model at the
-  // voice provider (Whisper on Groq answers in under a second). Speaking is Edge-TTS unless TTS_PROVIDER says otherwise.
-  const text = config.voice.sttModel || !config.elevenlabs.apiKey ? await openaiTranscribe(media) : await elevenTranscribe(media)
-  if (!text) throw new Error('לא הצלחתי להבין את ההודעה הקולית')
+// A failed voice note is said the way a person would ("didn't catch that"), not as a service error, and a passing
+// network or server error is tried once more first.
+export const HEARD_NOTHING = 'לא הצלחתי להבין מה אמרת בהודעה הקולית. תוכל לחזור על זה, או לכתוב?'
+export const COULD_NOT_HEAR = 'לא הצלחתי לשמוע את ההודעה הקולית כרגע, שירות התמלול לא ענה. תשלח שוב עוד רגע, או תכתוב לי?'
+const passing = (e) => /HTTP (?:5\d\d|429)|fetch failed|ECONN|ETIMEDOUT|EAI_AGAIN|socket hang up|timeout/i.test(String(e?.message || e))
+
+async function transcribe(media, { retryMs = 1500, once = transcribeOnce } = {}) {
+  let text
+  try {
+    text = await once(media)
+  } catch (e) {
+    if (!passing(e)) throw e
+    console.log(`[voice] transcription failed, trying once more: ${e.message}`)
+    await new Promise((r) => setTimeout(r, retryMs))
+    text = await once(media).catch((e2) => {
+      console.log(`[voice] transcription failed again: ${e2.message}`)
+      throw new Error(COULD_NOT_HEAR)
+    })
+  }
+  if (!text) throw new Error(HEARD_NOTHING)
   return text
 }
+export const transcribeForTest = transcribe
+
+// STT_MODEL, when set, wins over ElevenLabs for understanding speech: it names a transcription model at the
+// voice provider (Whisper on Groq answers in under a second). Speaking is Edge-TTS unless TTS_PROVIDER says otherwise.
+const transcribeOnce = (media) => (config.voice.sttModel || !config.elevenlabs.apiKey ? openaiTranscribe(media) : elevenTranscribe(media))
 
 async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }) {
   if (!config.voice.sttModel) throw new Error('קיבלתי הודעה קולית, אבל תמלול לא מוגדר. צריך למלא STT_MODEL בקובץ .env')
