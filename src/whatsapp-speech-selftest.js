@@ -243,6 +243,12 @@ try {
     assert.equal(texts.at(-1), identifier)
   })
   check('legacy non-WhatsApp sanitizer is unchanged', () => assert.equal(spokenText('file_name_v2'), 'filenamev2'))
+  check('emoji are not read aloud', () => assert.equal(spokenText('סגרתי 👍 נתראה מחר ❤️'), 'סגרתי נתראה מחר'))
+  check('a long spoken answer ends on a sentence', () => {
+    const long = Array.from({ length: 60 }, (_, i) => `זה משפט מספר ${i} עם עוד כמה מילים.`).join(' ')
+    const said = spokenText(long)
+    assert.ok(said.length <= 1500 && said.length > 750 && said.endsWith('.'), said.slice(-40))
+  })
   check('math signs are said in words', () => assert.equal(spokenText('x² = √16 × 2, בערך 90°'), 'x בריבוע שווה שורש 16 כפול 2, בערך 90 מעלות'))
   const beforeFetch = calls.length
   const beforeEdge = edgeCalls.length

@@ -158,8 +158,17 @@ export const spokenText = (text) =>
     .replace(/√/g, 'שורש ').replace(/²/g, ' בריבוע').replace(/³/g, ' בשלישית').replace(/π/g, 'פאי')
     .replace(/\s*≤\s*/g, ' קטן או שווה ל').replace(/\s*≥\s*/g, ' גדול או שווה ל').replace(/\s*≠\s*/g, ' שונה מ').replace(/\s*≈\s*/g, ' בערך ')
     .replace(/(\d)°/g, '$1 מעלות').replace(/ = /g, ' שווה ')
-    .slice(0, MAX_SPOKEN)
+    // Emoji are not read out ("פרצוף מחייך"); a person reading the message aloud skips them.
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/[ \t]{2,}/g, ' ')
     .trim()
+    .replace(/^[\s\S]+$/, (all) => (all.length > MAX_SPOKEN ? endOnSentence(all.slice(0, MAX_SPOKEN)) : all))
+    .trim()
+// A long answer said aloud stops at the end of a sentence, not in the middle of a word.
+const endOnSentence = (head) => {
+  const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('.\n'), head.lastIndexOf('? '), head.lastIndexOf('! '), head.lastIndexOf('\n'))
+  return end > MAX_SPOKEN / 2 ? head.slice(0, end + 1) : head
+}
 
 async function openaiAudio(text, format) {
   if (!config.voice.ttsModel) throw new Error('TTS_MODEL לא מוגדר')
