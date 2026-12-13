@@ -31,6 +31,7 @@ const TESTS = [
   'src/reply-context-selftest.js',
   'src/reaction-answer-selftest.js',
   'src/learning-selftest.js',
+  'src/self-learn-selftest.js',
   'src/audit-selftest.js',
   'src/fast-commands-selftest.js',
   'src/morning-selftest.js',

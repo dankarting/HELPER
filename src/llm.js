@@ -296,3 +296,51 @@ export async function ask(system, user) {
   )
   return (msg.content || '').trim()
 }
+
+// One call to a free model, for Helper's own learning. Reached through the main provider when that is OpenRouter,
+// else through OPENROUTER_API_KEY. Never waits: a free model that is busy sits out for a while and the call returns
+// null, so the caller simply skips this round. Only FREE_FALLBACK=cheap hands it to LLM_CHEAP_MODEL instead.
+const FREE_REST = 15 * 60000
+export const freeRoute = () => {
+  if (!config.llm.free) return null
+  if (/openrouter\.ai/i.test(config.llm.baseUrl) && config.llm.apiKey) return { url: config.llm.baseUrl + '/chat/completions', key: config.llm.apiKey }
+  if (process.env.OPENROUTER_API_KEY) return { url: OPENROUTER_ENDPOINT, key: process.env.OPENROUTER_API_KEY }
+  return null
+}
+
+export async function askFree(system, user, { maxTokens = 1200, fetchFn = fetch } = {}) {
+  const route = freeRoute()
+  const model = config.llm.free
+  if (route && !isLimited(model)) {
+    try {
+      const res = await fetchFn(route.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${route.key}`, 'X-Title': 'Helper' },
+        body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_completion_tokens: maxTokens }),
+        signal: AbortSignal.timeout(90000),
+      })
+      if (!res.ok) {
+        const wait = Number(res.headers.get('retry-after')) * 1000
+        limitedUntil.set(model, Date.now() + (wait > 0 ? wait : FREE_REST))
+      } else {
+        const data = await res.json()
+        const text = String(data.choices?.[0]?.message?.content || '').trim()
+        if (text) return text
+      }
+    } catch {
+      limitedUntil.set(model, Date.now() + FREE_REST)
+    }
+  }
+  if (config.llm.freeFallback && config.llm.cheapModel) {
+    try {
+      return await ask(system, user)
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+// For tests.
+export const _freeRested = () => isLimited(config.llm.free)
+export const _resetFree = () => limitedUntil.delete(config.llm.free)

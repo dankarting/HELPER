@@ -83,6 +83,12 @@ const build = () => ({
     // sonnet / opus / haiku, or a full model id. "legacy" = the old choice (LLM_STRONG_MODEL in smart mode, else LLM_MODEL).
     helperModel: env('HELPER_MODEL'),
     cheapModel: env('LLM_CHEAP_MODEL'),
+    // Free models, for Helper's own learning (src/self-learn.js): it trains on these, never on the paid brain (Naor,
+    // 13 Dec 2026: "שיתאמן אבל עם מודלים חינמיים"). OpenRouter's free router by default; FREE_MODEL=off = no free calls.
+    // When the free model is busy or refuses, the learning step is skipped, unless FREE_FALLBACK=cheap lets
+    // LLM_CHEAP_MODEL do it (that one costs money).
+    free: ((v) => (v.toLowerCase() === 'off' ? '' : v))(env('FREE_MODEL', 'openrouter/free')),
+    freeFallback: env('FREE_FALLBACK') === 'cheap',
     strongModel: env('LLM_STRONG_MODEL'),
     // One model or several, comma-separated, tried in this order when the main one is out of budget or failing.
     fallbackModels: env('LLM_FALLBACK_MODEL').split(',').map((s) => s.trim()).filter(Boolean),
@@ -271,6 +277,14 @@ const build = () => ({
   // Self-teaching (lessons, tools it writes for itself, the night study). Off unless SELF_LEARNING=on: while it is off
   // none of its tools exist for the model, nothing is added to the prompt, and nothing runs at night.
   learning: ['on', '1', 'true', 'yes'].includes(env('SELF_LEARNING').toLowerCase()),
+  // The learning loop on free models (src/self-learn.js): his corrections become standing rules, a sample of the
+  // answers is checked by a free model, and a nightly review turns what the checks found into a few rules of its own.
+  // LEARN_LOOP=off stops all of it; the rules already learned stay out of the prompt too.
+  learnLoop: env('LEARN_LOOP', 'on').toLowerCase() !== 'off',
+  // The share of answers a free model checks (0 = none, 1 = every one).
+  selfReviewRate: Math.min(1, Math.max(0, Number(env('SELF_REVIEW_RATE', '0.3')) || 0)),
+  // When the nightly review runs (HH:MM, his time). off = no nightly review.
+  selfReviewAt: ((v) => (v.toLowerCase() === 'off' ? '' : v))(env('SELF_REVIEW_AT', '04:30')),
   // One Hebrew WhatsApp note after a deploy. UPDATE_NOTES=off skips it; anything else (including unset) sends.
   updateNotes: !['off', '0', 'false', 'no'].includes(env('UPDATE_NOTES', 'on').toLowerCase()),
   // Minutes between two update notes: deploys inside the gap wait and go out together (src/release-notes.js).
