@@ -146,6 +146,7 @@ async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }) {
 }
 
 const MAX_SPOKEN = 1500
+const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
 
 // What is worth saying aloud: no WhatsApp markup, and links replaced by a word.
 export const spokenText = (text) =>
@@ -162,6 +163,8 @@ export const spokenText = (text) =>
     .replace(/₪\s?(\d+(?:[.,]\d+)*)/g, '$1 שקל').replace(/(\d)\s?(?:₪|ש"ח|ש״ח)/g, '$1 שקל')
     .replace(/\$\s?(\d+(?:[.,]\d+)*)/g, '$1 דולר').replace(/€\s?(\d+(?:[.,]\d+)*)/g, '$1 יורו').replace(/(\d)\s?€/g, '$1 יורו')
     .replace(/(\d)\s?%/g, '$1 אחוז')
+    // A full date (13.12.2026, 13/12/2026) is said as a person says it: "13 בדצמבר 2026".
+    .replace(/(?<![\d.\/])(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])[./](\d{4})(?![\d.\/]*\d)/g, (_, d, m, y) => `${Number(d)} ב${HE_MONTHS[Number(m) - 1]} ${y}`)
     // Hebrew abbreviations a voice reads as letters.
     .replace(/(?<![א-ת])קמ["״]ש(?![א-ת])/g, 'קילומטר לשעה').replace(/(?<![א-ת])ק["״]מ(?![א-ת])/g, 'קילומטר')
     .replace(/(?<![א-ת])ק["״]ג(?![א-ת])/g, 'קילו').replace(/(?<![א-ת])וכו['׳]/g, 'וכולי')
