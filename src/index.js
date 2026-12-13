@@ -285,7 +285,7 @@ const wa = await startWhatsApp(async (m) => {
     const stopped = stopJobs(stopOne[1])
     return wa.send(state.owner.jid, `עצרתי את ${stopped.map((t) => `"${t}"`).join(', ')}.`)
   }
-  const command = parseCommand(text)
+  const command = parseCommand(text, { busy: Boolean(activeTurn) })
   if (command === 'jobs') return wa.send(state.owner.jid, jobsText())
   if (command) {
     // A question waiting for approval is answered "no" first, so the turn is not left hanging on it.

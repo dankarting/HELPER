@@ -33,6 +33,11 @@ ok(listJobs().length === 0 && /לא רצה/.test(jobsText()), 'nothing left runn
 
 for (const t of ['מה רץ', 'מה רץ עכשיו?', '/jobs']) ok(parseCommand(t) === 'jobs', t)
 ok(parseCommand('מה רץ לך בראש') === null, 'only the whole message counts')
+for (const t of ['עזוב', 'לא משנה!', 'תעזוב את זה', 'בטל.', 'Never mind']) {
+  ok(parseCommand(t, { busy: true }) === 'stop', `"${t}" while he waits: stops`)
+  ok(parseCommand(t) === null, `"${t}" with nothing running: left to the model (it may answer a question)`)
+}
+ok(parseCommand('עזוב את הפגישה של מחר', { busy: true }) === null, 'a request that starts with עזוב is still a request')
 ok(parseCommand('עצור') === 'stop', 'stop still works')
 console.log(`${passed} בדיקות עברו, 0 נכשלו`)
 process.exit(0)
