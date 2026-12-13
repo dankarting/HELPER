@@ -52,13 +52,15 @@ export function leavePlan({ start, minutes, now, reminders = [], uid }) {
   return { at, leave }
 }
 
-// Runs once, before the morning message. Returns the lines for it ("" items left out). deps for tests.
-export async function prepareDay(now = new Date(), deps = {}) {
+// Runs before the morning message (today) and once in the evening (tomorrow, so an early event is not missed).
+// Returns a line for each reminder it set. deps for tests. day: 0 today, 1 tomorrow.
+export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   if (!prepOn() || (process.env.HELPER_OFFLINE === '1' && !deps.fetchFn)) return []
   const fetchFn = deps.fetchFn || fetch
-  const events = deps.events || (calendarOn() ? await listEvents(1).catch(() => []) : [])
-  const end = new Date(now).setHours(23, 59, 59, 999)
-  const today = events.filter((e) => e.location && new Date(e.start) > now && new Date(e.start) <= end).slice(0, MAX_EVENTS)
+  const events = deps.events || (calendarOn() ? await listEvents(day + 1).catch(() => []) : [])
+  const from = day ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + day).getTime() : now.getTime()
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, 23, 59, 59, 999).getTime()
+  const today = events.filter((e) => e.location && new Date(e.start).getTime() > Math.max(from, now.getTime()) && new Date(e.start).getTime() <= end).slice(0, MAX_EVENTS)
   if (!today.length) return []
   // From where he is: his last shared location, else his city.
   let home = state.location?.lat != null ? { lat: state.location.lat, lng: state.location.lng } : null
@@ -74,10 +76,31 @@ export async function prepareDay(now = new Date(), deps = {}) {
       const uid = e.uid || `${e.title}|${start.toISOString()}`
       const plan = leavePlan({ start, minutes, now, reminders: state.reminders, uid })
       if (!plan) continue
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.`, at: plan.at.toISOString(), repeat: 'none', prep: uid })
+      const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ל${e.title}, בערך ${minutes} דק' נסיעה ברכב.`
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line })
       save()
-      lines.push(`שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ל${e.title}, בערך ${minutes} דק' נסיעה ברכב.`)
+      lines.push(line)
     } catch {}
   }
   return lines
+}
+
+// What was prepared for a day, for the morning message: every leave reminder still waiting today, whether this
+// morning's run or last evening's set it.
+export function preparedFor(now = new Date()) {
+  const end = new Date(now).setHours(23, 59, 59, 999)
+  return state.reminders.filter((r) => r.prepLine && Date.parse(r.at) > now.getTime() && Date.parse(r.at) <= end).map((r) => r.prepLine)
+}
+
+// The evening run: once a day from PREP_EVENING (default 21:00), for tomorrow. It sends nothing: the reminder rings
+// on its own and the morning message lists it.
+export async function eveningPrep(now = new Date(), deps = {}) {
+  const at = String(config.prepEvening || '').match(/^(\d{1,2}):(\d{2})$/)
+  if (!prepOn() || !at) return []
+  if (now.getHours() * 60 + now.getMinutes() < at[1] * 60 + Number(at[2])) return []
+  const today = now.toDateString()
+  if (state.prepEvening === today) return []
+  state.prepEvening = today
+  save()
+  return prepareDay(now, deps, 1)
 }

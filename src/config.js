@@ -109,6 +109,8 @@ const build = () => ({
   // PREP=off: no reminders to leave for today's events with a place, set on their own before the morning message
   // (src/prep.js).
   prep: env('PREP', 'on').toLowerCase() !== 'off',
+  // When the evening run sets tomorrow's leave reminders (src/prep.js). off: only the morning run.
+  prepEvening: env('PREP_EVENING', '21:00').toLowerCase() === 'off' ? '' : env('PREP_EVENING', '21:00'),
   anticipate: env('ANTICIPATE', 'on').toLowerCase() !== 'off',
   ownerName: env('OWNER_NAME', 'נאור').toLowerCase() === 'off' ? '' : env('OWNER_NAME', 'נאור'),
   // Naor asked (12 Dec 2026) for a summary every morning at 8: that is the default now. DAILY_BRIEF_TIME=off turns it off.

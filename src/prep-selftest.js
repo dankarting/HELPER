@@ -10,7 +10,7 @@ fs.writeFileSync(path.join(dir, '.env'), '')
 Object.assign(process.env, { HELPER_DATA_DIR: dir, HELPER_ENV_FILE: path.join(dir, '.env'), HELPER_OFFLINE: '1', QUIET_HOURS: '23:00-07:00' })
 delete process.env.PREP
 
-const { leavePlan, prepareDay, placeOf } = await import('./prep.js')
+const { leavePlan, prepareDay, placeOf, preparedFor, eveningPrep } = await import('./prep.js')
 const { state } = await import('./store.js')
 const { config } = await import('./config.js')
 const { todayText } = await import('./monitoring/delivery.js')
@@ -72,6 +72,20 @@ config.prep = false
 state.reminders = []
 ok((await prepareDay(now, { fetchFn: async () => assert.fail('no call when off'), events })).length === 0 && state.reminders.length === 0, 'off: no lookups, no reminders')
 config.prep = true
+
+// The evening run, for tomorrow: an 07:45 event is caught the night before.
+state.reminders = []
+const tomorrow = [{ uid: 't', start: new Date(2026, 11, 15, 8, 0), title: 'מבחן', location: 'בית ספר, חיפה' }, { uid: 'x', start: at(16), title: 'היום', location: 'חיפה' }]
+ok((await eveningPrep(at(20), { fetchFn, events: tomorrow })).length === 0 && state.prepEvening === undefined, 'before 21:00: nothing yet')
+lines = await eveningPrep(at(21, 5), { fetchFn, events: tomorrow })
+ok(lines.length === 1 && lines[0].includes('מבחן') && state.reminders.length === 1 && state.reminders[0].prep === 't', `only tomorrow's event: ${lines[0]}`)
+ok(new Date(state.reminders[0].at).getHours() === 7 && new Date(state.reminders[0].at).getMinutes() === 20, 'leave 07:25, reminded 07:20, after quiet hours')
+ok((await eveningPrep(at(22), { fetchFn: async () => assert.fail('once a day'), events: tomorrow })).length === 0, 'once an evening')
+ok(preparedFor(new Date(2026, 11, 15, 7, 0)).length === 1 && preparedFor(now).length === 0, 'the next morning lists it under כבר הכנתי; today does not')
+config.prepEvening = ''
+state.prepEvening = ''
+ok((await eveningPrep(at(21, 30), { fetchFn: async () => assert.fail('off'), events: tomorrow })).length === 0, 'PREP_EVENING=off: no evening run')
+config.prepEvening = '21:00'
 
 // The check-in may do the safe step first and say so; ANTICIPATE=off takes that out.
 const { checkInPrompt } = await import('./scheduler.js')

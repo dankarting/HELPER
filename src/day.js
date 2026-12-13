@@ -9,7 +9,7 @@ import { enabled as schoolworkOn, briefHomework } from './schoolwork.js'
 import { config } from './config.js'
 import { weatherToday } from './services.js'
 import { creditLine } from './ai-credit.js'
-import { prepareDay } from './prep.js'
+import { prepareDay, preparedFor } from './prep.js'
 
 const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const time = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
@@ -21,7 +21,8 @@ export const lessonsOnly = (text) => (/^יום [^\n]*:\n/.test(text) ? text.repl
 // list it. Both for the morning message only, not the day note's refreshes.
 export async function getDay(now = new Date(), { credit: withCredit = false, prep: withPrep = false } = {}) {
   const end = new Date(now).setHours(23, 59, 59, 999)
-  const prepared = withPrep ? await prepareDay(now).catch(() => []) : []
+  if (withPrep) await prepareDay(now).catch(() => [])
+  const prepared = withPrep ? preparedFor(now) : []
   const events = calendarOn() ? (await listEvents(1).catch(() => [])).filter((e) => e.start <= end).map((e) => ({ when: time(e.start), title: e.title })) : []
   // A reminder prep just set is told in its own line, not again among the reminders.
   const reminders = state.reminders.filter((r) => Date.parse(r.at) <= end && !(withPrep && r.prep)).map((r) => ({ time: time(r.at), text: r.text }))
