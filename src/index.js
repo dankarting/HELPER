@@ -412,9 +412,15 @@ const wa = await startWhatsApp(async (m) => {
       // photo, whichever of its messages carried it, with all his words.
       const photos = group.filter((g) => g.photo)
       const carrier = group.find((g) => g.media)
+      const media = photos.length > 1 || !carrier ? null : await carrier.getMedia().catch((e) => ({ failed: e }))
       const input = photos.length > 1
         ? preparePhotos(turnText, await Promise.all(photos.map((g) => g.getMedia().catch(() => null))))
-        : await prepare({ text: turnText, media: carrier ? await carrier.getMedia() : null })
+        : media?.failed ? { failed: media.failed } : await prepare({ text: turnText, media })
+      // The file never arrived (too big, or WhatsApp would not give it): he hears why, in the answer to what he wrote.
+      if (input.failed) {
+        console.log(`[media] ${input.failed.message}`)
+        input.text = `${turnText ? `${turnText}\n` : ''}[הוא שלח ${carrier.photo ? 'תמונה' : 'קובץ'}, אבל לא הצלחתי להוריד ${carrier.photo ? 'אותה' : 'אותו'} מוואטסאפ${/[\u0590-\u05FF]/.test(input.failed.message) ? ` (${input.failed.message})` : ''}. אמור לו את זה בקצרה, ענה על מה שכתב אם אפשר בלי הקובץ, ובקש שישלח שוב.]`
+      }
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
       if (late)
         input.text = group.length > 1
