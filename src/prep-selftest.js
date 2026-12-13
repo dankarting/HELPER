@@ -10,7 +10,7 @@ fs.writeFileSync(path.join(dir, '.env'), '')
 Object.assign(process.env, { HELPER_DATA_DIR: dir, HELPER_ENV_FILE: path.join(dir, '.env'), HELPER_OFFLINE: '1', QUIET_HOURS: '23:00-07:00' })
 delete process.env.PREP
 
-const { leavePlan, prepareDay, placeOf, preparedFor, eveningPrep, dayPrep } = await import('./prep.js')
+const { leavePlan, prepareDay, placeOf, preparedFor, eveningPrep, dayPrep, toTitle } = await import('./prep.js')
 const { state } = await import('./store.js')
 const { config } = await import('./config.js')
 const { todayText } = await import('./monitoring/delivery.js')
@@ -129,6 +129,12 @@ config.prepEvening = '21:00'
   state.reminders = keep.rem
   config.briefCity = keep.city
 }
+
+// "ל" before the title reads as Hebrew: glued to a Hebrew word, hyphenated before Latin letters or digits.
+ok(toTitle('אימון קארטינג') === 'לאימון קארטינג' && toTitle('Zoom with Dan') === 'ל-Zoom with Dan' && toTitle('10K ריצה') === 'ל-10K ריצה', 'ל before Hebrew, ל- before Latin or digits')
+process.env.STYLE_GUARD = 'off'
+ok(toTitle('Zoom') === 'לZoom', 'STYLE_GUARD=off: as before')
+delete process.env.STYLE_GUARD
 
 // A meeting moved to a new time: the reminder follows it (PREP_FOLLOW_MOVES).
 {

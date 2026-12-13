@@ -9,6 +9,7 @@ import { config } from './config.js'
 import { calendarOn, listEvents } from './calendar.js'
 import { inQuietHours } from './outbox.js'
 import { weatherToday } from './services.js'
+import { styleGuardOn } from './style.js'
 
 const MAX_EVENTS = 3
 const BUFFER_MIN = 10 // spare minutes on top of the drive
@@ -16,6 +17,13 @@ const UA = { 'User-Agent': 'Helper personal assistant (local)' }
 const hhmm = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
 
 export const prepOn = () => config.prep
+
+// "ל" + the event's title: glued to a Hebrew word ("לאימון"), with a hyphen before Latin letters or digits
+// ("ל-Zoom", "ל-10K"), as people write it. STYLE_GUARD=off glues it as before.
+export const toTitle = (title) => {
+  const t = String(title || '').trim()
+  return !styleGuardOn() || /^[\u05d0-\u05ea]/.test(t) ? `ל${t}` : `ל-${t}`
+}
 
 async function json(url, fetchFn) {
   const res = await fetchFn(url, { headers: UA, signal: AbortSignal.timeout(10000) })
@@ -110,8 +118,8 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const uid = e.uid || `${e.title}|${start.toISOString()}`
       const plan = leavePlan({ start, minutes, now, reminders: state.reminders, uid })
       if (!plan) continue
-      const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ל${e.title}, בערך ${minutes} דק' נסיעה ברכב.`
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, until: start.toISOString() })
+      const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, בערך ${minutes} דק' נסיעה ברכב.`
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, until: start.toISOString() })
       save()
       lines.push(line)
     } catch {}
