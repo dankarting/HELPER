@@ -116,7 +116,7 @@ const ok = (cond, name) => {
   const sent2 = []
   const d2 = createDelivery({ send: async (t) => (sent2.push(t), 'id'), now: () => new Date(2026, 9, 30, 7, 31), getDay: async () => ({ events: [], tasks: [], reminders: [], lessons: '', groups: [] }), news: async () => '• סערה בצפון (israelhayom.co.il)' })
   await d2.brief()
-  ok(sent2.length === 1 && /^בוקר טוב\./.test(sent2[0]) && /סערה/.test(sent2[0]), 'an empty day still sends the news, as the morning message')
+  ok(sent2.length === 1 && /^בוקר טוב, נאור\./.test(sent2[0]) && /סערה/.test(sent2[0]), 'an empty day still sends the news, as the morning message')
 }
 
 // ── one WhatsApp reply, not a run of messages ────────────────────────────────

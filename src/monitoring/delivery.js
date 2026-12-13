@@ -11,6 +11,9 @@ const MAX_DELIVERED = 300
 const hhmm = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
 const minutes = (s) => (/^\d{1,2}:\d{2}$/.test(s || '') ? Number(s.split(':')[0]) * 60 + Number(s.split(':')[1]) : null)
 
+// The morning greeting, by name when one is set: a person says good morning to someone, not to nobody.
+export const hello = () => (config.ownerName ? `בוקר טוב, ${config.ownerName}.` : 'בוקר טוב.')
+
 const LABELS = { mail: 'מייל', calendar: 'יומן', reminder: 'תזכורת', helper: 'העוזר' }
 export const sourceLabel = (source) => {
   const [kind, account] = source.split('/')
@@ -48,8 +51,8 @@ export function todayText(day, today) {
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
   part('מהקבוצות:', day.groups || [])
   const weather = weatherSentence(day.weather)
-  if (!lines.length) return config.briefAlways ? `בוקר טוב.${weather ? ` ${weather}` : ''} אין היום יומן, משימות או שיעורים.` : ''
-  return [`בוקר טוב. היום ${today.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}:`, ...(weather ? [weather] : []), ...lines].join('\n')
+  if (!lines.length) return config.briefAlways ? `${hello()}${weather ? ` ${weather}` : ''} אין היום יומן, משימות או שיעורים.` : ''
+  return [`${hello()} היום ${today.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}:`, ...(weather ? [weather] : []), ...lines].join('\n')
 }
 
 // What piled up overnight (important mail and notices held for the morning). Sent as its own message, and only when
@@ -195,9 +198,9 @@ export function createDelivery(deps) {
       }
     }
     const weather = weatherSentence(day.weather)
-    if (!hasContent) return config.briefAlways ? `בוקר טוב.${weather ? ` ${weather}` : ''} אין חדש.` : ''
+    if (!hasContent) return config.briefAlways ? `${hello()}${weather ? ` ${weather}` : ''} אין חדש.` : ''
     if (weather) lines.unshift(weather, '')
-    return `בוקר טוב. ${lines.join('\n')}`.replace(/^בוקר טוב\. \n/, 'בוקר טוב.\n')
+    return `${hello()}${lines[0] === '' ? '' : ' '}${lines.join('\n')}`
   }
 
   // Sends the brief once a day, at briefMinutes(). The night's batch leaves with it, as one message.
@@ -219,7 +222,7 @@ export function createDelivery(deps) {
     s.brief.lastDate = today
     // The morning news, when it is set for about the same time, rides in the same message (deps.news, src/scheduler.js).
     const news = deps.news ? await Promise.resolve(deps.news()).catch((e) => (console.log(`[news] ${e.message}`), '')) : ''
-    const text = news ? `${day || 'בוקר טוב.'}\n\n📰 *מה קרה מאז אתמול בערב*\n${news}` : day
+    const text = news ? `${day || hello()}\n\n📰 *מה קרה מאז אתמול בערב*\n${news}` : day
     if (text) {
       await sendNow(text, { event_id: `brief:${today}` })
       // The talking face, when the owner turned it on. Not awaited: the WhatsApp message is already out,

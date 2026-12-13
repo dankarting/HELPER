@@ -103,6 +103,8 @@ const build = () => ({
     promptCache: env('LLM_PROMPT_CACHE', 'on') !== 'off',
   },
   botName: env('BOT_NAME', 'Helper'),
+  // The name the morning message greets him by ("בוקר טוב, נאור."). OWNER_NAME=off greets with no name.
+  ownerName: env('OWNER_NAME', 'נאור').toLowerCase() === 'off' ? '' : env('OWNER_NAME', 'נאור'),
   // Naor asked (12 Dec 2026) for a summary every morning at 8: that is the default now. DAILY_BRIEF_TIME=off turns it off.
   briefTime: env('DAILY_BRIEF_TIME', '08:00').toLowerCase() === 'off' ? '' : env('DAILY_BRIEF_TIME', '08:00'),
   briefAlways: env('DAILY_BRIEF_ALWAYS', 'true') !== 'false',

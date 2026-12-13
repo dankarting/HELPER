@@ -42,7 +42,7 @@ const full = todayText(
   },
   date
 )
-ok(full.startsWith('בוקר טוב. היום'), 'starts with a greeting and the day')
+ok(full.startsWith('בוקר טוב, נאור. היום'), 'starts with a greeting and the day')
 ok(full.includes('\nביומן: 09:00 פגישה עם מדריך.\n'), 'one event is a sentence, not a one-line list')
 ok(full.includes('משימות להיום:') && full.includes('- להגיש טופס') && full.includes('- לשלם חשבון (באיחור)'), 'has tasks, overdue marked')
 ok(full.includes('- 18:00 להתקשר לסבתא'), 'reminders count as tasks')
@@ -69,10 +69,13 @@ ok(weatherSentence(w) === 'בחיפה היום בין 14° ל-21°, מעונן �
 ok(weatherSentence({ ...w, rain: 10 }) === 'בחיפה היום בין 14° ל-21°, מעונן חלקית.', 'a low chance of rain is left out')
 ok(weatherSentence(null) === '', 'no weather, no sentence')
 const withWeather = todayText({ events: [{ when: '09:00', title: 'פגישה' }], weather: w }, date)
-ok(withWeather.startsWith('בוקר טוב. היום') && withWeather.split('\n')[1] === weatherSentence(w), 'the weather is the line right after the greeting')
+ok(withWeather.startsWith('בוקר טוב, נאור. היום') && withWeather.split('\n')[1] === weatherSentence(w), 'the weather is the line right after the greeting')
 ok(todayText({ weather: w }, date) === '', 'weather alone is not a reason to write when nothing is on')
 config.briefAlways = true
-ok(todayText({ weather: w }, date) === `בוקר טוב. ${weatherSentence(w)} אין היום יומן, משימות או שיעורים.`, 'an empty day on always: greeting, weather, and that the day is free')
+ok(todayText({ weather: w }, date) === `בוקר טוב, נאור. ${weatherSentence(w)} אין היום יומן, משימות או שיעורים.`, 'an empty day on always: greeting, weather, and that the day is free')
+config.ownerName = ''
+ok(todayText({ weather: w }, date).startsWith(`בוקר טוב. ${weatherSentence(w)}`), 'OWNER_NAME=off: a greeting with no name')
+config.ownerName = 'נאור'
 config.briefAlways = false
 const fakeFetch = async (url) => ({
   ok: true,
