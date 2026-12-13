@@ -155,6 +155,7 @@ for (const text of ['מה נשמע?', 'תודה אחי', 'סבבה', 'מה דע�
   ok(!/## 16\. Teaching/.test(chat) && /## 16\. Teaching/.test(persona(new Set(['school']), false)), 'teaching rules come with school')
   ok(chat.length < whole.length * 0.8, `a reply carries a shorter persona (${chat.length} vs ${whole.length})`)
   ok(/\*\*Already done\.\*\*/.test(chat), 'the already-done rule is in every reply')
+  ok(/### 11\.2 Closing loops/.test(chat) && /open_loop/.test(chat), 'the offer and open-loop rules reach a reply too, not only a task')
   config.anticipate = false
   ok(!/Already done/.test(persona(new Set(), false)) && /## 2\. Your voice/.test(persona(new Set(), false)), 'ANTICIPATE=off takes only that rule out')
   const wasLight = config.llm.light
