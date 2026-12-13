@@ -6,6 +6,7 @@ import { load, persist, iso } from './state.js'
 import { NEVER_INTERRUPT } from './filter.js'
 import { deadlineIsNear } from './urgency.js'
 import { weatherSentence } from '../services.js'
+import { nightLine, markNightTold } from '../self-learn.js'
 
 const MAX_DELIVERED = 300
 const hhmm = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
@@ -51,6 +52,9 @@ export function preparedLines(day) {
   return prepared.length ? ['', 'כבר הכנתי:', ...prepared.map((p) => `- ${p}`)] : []
 }
 
+// What the nightly review taught Helper (src/self-learn.js), said once in the next morning message.
+export const learnedLines = () => ((line) => (line ? ['', line] : []))(nightLine())
+
 // The "only today" morning message: calendar events, tasks and lessons, nothing else.
 export function todayText(day, today) {
   const lines = []
@@ -65,7 +69,7 @@ export function todayText(day, today) {
   part('משימות להיום:', [...(day.tasks || []).map((t) => `${t.title}${t.overdue ? ' (באיחור)' : ''}`), ...(day.reminders || []).map((r) => `${r.time} ${r.text}`)])
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
   part('מהקבוצות:', day.groups || [])
-  lines.push(...preparedLines(day))
+  lines.push(...preparedLines(day), ...learnedLines())
   if (day.credit) lines.push('', day.credit)
   const weather = weatherSentence(day.weather)
   if (!lines.length) return config.briefAlways ? `${hello()}${weather ? ` ${weather}` : ''} אין היום יומן, משימות או שיעורים.` : ''
@@ -194,7 +198,7 @@ export function createDelivery(deps) {
     if (day.occasions?.length) lines.push('', ...day.occasions)
     if (day.homework?.length) lines.push('', 'מטלות שאין לי אישור שהוגשו:', ...day.homework.map((h) => `- ${h.title} (${h.course}) - ${h.due}`))
     if (day.groups?.length) lines.push('', 'מהקבוצות:', ...day.groups.map((g) => `- ${g}`))
-    lines.push(...preparedLines(day))
+    lines.push(...preparedLines(day), ...learnedLines())
     if (day.credit) lines.push('', day.credit)
 
     // What was already delivered as an interrupt is not repeated here.
@@ -246,6 +250,7 @@ export function createDelivery(deps) {
     const text = news ? `${day || hello()}\n\n📰 *מה קרה מאז אתמול בערב*\n${news}` : day
     if (text) {
       await sendNow(text, { event_id: `brief:${today}` })
+      if (text.includes('בלילה למדתי לבד')) markNightTold()
       // The talking face, when the owner turned it on. Not awaited: the WhatsApp message is already out,
       // and a missing PC must not delay or fail the brief.
       if (typeof deps.onBrief === 'function') Promise.resolve(deps.onBrief(text)).catch((e) => console.log(`[face] ${e.message}`))

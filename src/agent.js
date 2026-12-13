@@ -29,6 +29,7 @@ import { learningBlock } from './learning-tools.js'
 import { record as recordAudit } from './audit.js'
 import { approvalScope, auditApproval } from './approvals.js'
 import { learnFrom } from './memory-learn.js'
+import { afterTurn as learnLoop, rulesBlock } from './self-learn.js'
 import { tryOrchestrateAgentTeam } from './agent-team/orchestrator.js'
 import { crewOn } from './crew-config.js'
 import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planText, savedPlan, keepPlan, clearPlan } from './planner.js'
@@ -653,7 +654,7 @@ async function work(messages, ctx, scaffold) {
   // loops, no WhatsApp summary. It brings its own system prompt and its own tool list.
   const isolated = Boolean(ctx.isolated)
   const memory = isolated ? '' : withEntities(memoryBlock(recall, { english: config.llm.light }), entityBlock(recall, { english: config.llm.light }), config.llm.light)
-  const learning = isolated ? '' : learningBlock(recall, { english: config.llm.light })
+  const learning = isolated ? '' : [rulesBlock({ english: config.llm.light }), learningBlock(recall, { english: config.llm.light })].filter(Boolean).join('\n\n')
   // What he left open, so a message that settles one closes it. Read once per turn: open_loop answers for itself.
   // What Helper sent him on its own in the last hours (src/sent-notes.js), so "מה זה?" after a reminder is understood.
   const loops = isolated ? '' : [returnBlock(config.llm.light), sentNotesBlock(config.llm.light), loopsBlock(config.llm.light)].filter(Boolean).join('\n')
@@ -801,6 +802,8 @@ function seenThisTurn(mark) {
 export async function runTurn(userText, ctx, image) {
   const mark = state.history.length
   const started = Date.now()
+  // The answer he is reacting to, for the learning loop: a correction of it becomes a standing rule.
+  const prevReply = ((c) => (typeof c === 'string' ? c : ''))(state.history.findLast((m) => m.role === 'assistant')?.content)
   // One photo, or several sent together (an array of data URLs), in the order he sent them.
   const images = [image].flat().filter(Boolean)
   const userMsg = { role: 'user', content: images.length ? [{ type: 'text', text: userText }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] : userText }
@@ -857,6 +860,8 @@ export async function runTurn(userText, ctx, image) {
     save()
     // After the answer is on its way: note lasting facts from this message as candidates. Never blocks or fails the turn.
     learnFrom(userText).catch((e) => console.log(`[memory] ${e.message}`))
+    // Free models only: a correction becomes a rule, and a share of the answers is checked (src/self-learn.js).
+    learnLoop(userText, prevReply, reply)
     return reply
   } catch (e) {
     // Rolled back to where the turn began, unless it had already closed: then what waited for it sits after it

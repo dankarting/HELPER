@@ -28,6 +28,7 @@ import { addFact, removeFact, CATEGORIES } from './memory.js'
 import { memoryTools } from './memory-tools.js'
 import { entityTools } from './entities.js'
 import { skillTools, builderTools } from './learning-tools.js'
+import { ruleTools } from './self-learn.js'
 import { auditTools } from './audit.js'
 import { askGemini, geminiApiEnabled } from './gemini-api.js'
 import { runSpark, geminiEnabled } from './gemini.js'
@@ -759,7 +760,7 @@ tools.push(...stayTools, ...youtubeTools)
 // The Discord servers the bot is in: build, tidy, channels, roles (src/discord-tools.js). Deletes need approval.
 tools.push(...createDiscordTools({ design: async (d) => (await llm([{ role: 'system', content: DESIGN_PROMPT }, { role: 'user', content: d }], null, chatModel(), undefined, { max_completion_tokens: 6000 })).content || '' }))
 tools.push(...pcTools)
-tools.push(...memoryTools, ...entityTools, ...skillTools, ...builderTools, ...auditTools)
+tools.push(...memoryTools, ...entityTools, ...skillTools, ...builderTools, ...auditTools, ...ruleTools)
 setCoreNameCheck(() => tools.map((t) => t.name))
 tools.push(...phoneTools)
 // Every TV tool that does something on the TV goes through the TV's lock; the two that only read do not.
