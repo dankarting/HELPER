@@ -361,7 +361,7 @@ const wa = await startWhatsApp(async (m) => {
 
   // A plain "תודה" gets a ❤️ on the message, as a person would answer it; never right after our own question
   // (src/thanks.js). WHATSAPP_THANKS_REACT=off sends it to the model as before.
-  const heart = config.whatsappThanksReact && !m.hasMedia && !m.location && !m.forwarded ? thanksReaction(text, state.history) : null
+  const heart = config.whatsappThanksReact && (!m.hasMedia || m.quotedMedia) && !m.location && !m.forwarded ? thanksReaction(text, state.history) : null
   if (heart) return wa.react(state.owner.jid, m.key, heart).catch(() => {})
   // "תדליק את האורות": no model and no queue, the light comes on while the turn before it may still be thinking.
   const quick = m.forwarded ? null : await fastCommand(text)
@@ -385,7 +385,7 @@ const wa = await startWhatsApp(async (m) => {
   // Messages written while the assistant was off join each other (he gets one late answer, not one per message),
   // never the ones written after it came back.
   const late = m.lateSeconds > LATE_NOTE
-  const item = burst.add({ text: withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, media: Boolean(m.hasMedia), getMedia: m.getMedia, joinable: (Boolean(text) || Boolean(m.hasMedia)) && !m.location })
+  const item = burst.add({ text: withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, media: Boolean(m.hasMedia), quotedMedia: Boolean(m.quotedMedia), getMedia: m.getMedia, joinable: (Boolean(text) || Boolean(m.hasMedia)) && !m.location })
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
@@ -419,7 +419,7 @@ const wa = await startWhatsApp(async (m) => {
       // The file never arrived (too big, or WhatsApp would not give it): he hears why, in the answer to what he wrote.
       if (input.failed) {
         console.log(`[media] ${input.failed.message}`)
-        input.text = `${turnText ? `${turnText}\n` : ''}[הוא שלח ${carrier.photo ? 'תמונה' : 'קובץ'}, אבל לא הצלחתי להוריד ${carrier.photo ? 'אותה' : 'אותו'} מוואטסאפ${/[\u0590-\u05FF]/.test(input.failed.message) ? ` (${input.failed.message})` : ''}. אמור לו את זה בקצרה, ענה על מה שכתב אם אפשר בלי הקובץ, ובקש שישלח שוב.]`
+        input.text = `${turnText ? `${turnText}\n` : ''}[${carrier.quotedMedia ? 'הוא עונה על' : 'הוא שלח'} ${carrier.photo ? 'תמונה' : 'קובץ'}, אבל לא הצלחתי להוריד ${carrier.photo ? 'אותה' : 'אותו'} מוואטסאפ${/[\u0590-\u05FF]/.test(input.failed.message) ? ` (${input.failed.message})` : ''}. אמור לו את זה בקצרה, ענה על מה שכתב אם אפשר בלי הקובץ, ובקש שישלח שוב.]`
       }
       // Several messages answered together: one answer to all of them, the way a person who read them all replies.
       const said = group.filter((g) => String(g.text || '').trim()).length

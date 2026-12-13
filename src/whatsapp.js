@@ -443,15 +443,23 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           run({ ...base(), text: '', revoked, getMedia: async () => null })
           continue
         }
+        // A swipe-reply in words to an earlier photo, file, video or voice note ("מה כתוב פה?") brings that file along,
+        // as a person would look at it again. Helper's own voice notes stay out: their words are in the chat already.
+        const qctx = content?.extendedTextMessage?.contextInfo
+        const qmsg = !part && !pin && text && qctx?.quotedMessage ? normalizeMessageContent(qctx.quotedMessage) : null
+        const qclip = qmsg?.videoMessage || qmsg?.ptvMessage
+        const qpart = qmsg ? qmsg.imageMessage || qmsg.documentMessage || (!sent.has(qctx.stanzaId) && qmsg.audioMessage) || (qclip && Number(qclip.fileLength || 0) <= MAX_MEDIA ? qclip : undefined) || undefined : undefined
+        const quotedMsg = qpart && { key: { remoteJid: msg.key.remoteJid, id: qctx.stanzaId, fromMe: !qctx.participant || ownIds().includes(jidNormalizedUser(qctx.participant)), ...(qctx.participant && { participant: qctx.participant }) }, message: qmsg }
         // Downloaded lazily, so media from chats the bot ignores is never fetched.
         const getMedia = async () => {
-          if (!part) return null
-          if (Number(part.fileLength) > MAX_MEDIA) throw new Error('הקובץ גדול מדי (מעל 15MB)')
-          const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
-          return { kind: content.imageMessage ? 'image' : content.audioMessage ? 'audio' : part === clip ? 'video' : 'file', buffer, mime: part.mimetype || '', name: part.fileName || '', gif: Boolean(clip?.gifPlayback) }
+          const [from, c, p, v] = part ? [msg, content, part, clip] : qpart ? [quotedMsg, qmsg, qpart, qclip] : []
+          if (!p) return null
+          if (Number(p.fileLength) > MAX_MEDIA) throw new Error('הקובץ גדול מדי (מעל 15MB)')
+          const buffer = await downloadMediaMessage(from, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+          return { kind: c.imageMessage ? 'image' : c.audioMessage ? 'audio' : p === v ? 'video' : 'file', buffer, mime: p.mimetype || '', name: p.fileName || '', gif: Boolean(v?.gifPlayback), ...(!part && { quoted: true }) }
         }
         // A swipe-reply keeps what it answers; a forward is marked as someone else's words (src/reply-context.js).
-        run({ ...base(), text, getMedia, hasMedia: Boolean(part), photo: Boolean(content?.imageMessage), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true }) })
+        run({ ...base(), text, getMedia, hasMedia: Boolean(part || qpart), photo: Boolean(content?.imageMessage || (qpart && qmsg.imageMessage)), quotedMedia: Boolean(!part && qpart), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true }) })
       }
     })
   }

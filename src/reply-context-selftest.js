@@ -127,6 +127,17 @@ ok(withoutNotes('מה עם [זה]') === 'מה עם [זה]', 'brackets inside his
 ok(withoutNotes('[רק הערה]') === '[רק הערה]', 'a bracket line with no newline is his own text')
 
 
+// A swipe-reply in words to an earlier photo or file brings that file along; a quoted voice note is read, not
+// a reason to answer aloud.
+{
+  const fs = await import('node:fs')
+  const wa = fs.readFileSync(new URL('./whatsapp.js', import.meta.url), 'utf8')
+  ok(/const qmsg = !part && !pin && text && qctx\?\.quotedMessage/.test(wa) && /hasMedia: Boolean\(part \|\| qpart\)/.test(wa), 'a quoted file is fetched only for a reply in words with no file of its own')
+  ok(/!sent\.has\(qctx\.stanzaId\) && qmsg\.audioMessage/.test(wa), "Helper's own voice notes are not fetched again")
+  const media = fs.readFileSync(new URL('./media.js', import.meta.url), 'utf8')
+  ok(/voice: !media\.quoted/.test(media), 'a quoted voice note does not make the answer spoken')
+}
+
 // An answer that comes after more of his messages, or late, is a swipe-reply to the message it answers.
 {
   const fs = await import('node:fs')

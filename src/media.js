@@ -219,7 +219,8 @@ export async function prepare({ text, media }) {
   // wrote with it.
   if (media.kind === 'file' && (/^video\//i.test(media.mime || '') || /\.(?:mp4|mov|m4v|webm|mkv|3gp)$/i.test(media.name || ''))) media = { ...media, kind: 'video' }
   if (media.kind === 'video') return seeVideo(text, words, media)
-  if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[הודעה קולית, תמלול] ${await transcribe(media)}`, voice: true }
+  // A voice note he swipe-replied to in words is read, not a spoken message: the answer stays in writing.
+  if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[${media.quoted ? 'ההודעה הקולית שהוא עונה עליה' : 'הודעה קולית'}, תמלול] ${await transcribe(media)}`, voice: !media.quoted }
   // A photo sent as a file (to keep its quality) is still a photo. A very large one is more than the model takes.
   const photoFile = media.kind === 'file' && (/^image\/(?:jpe?g|png|webp|gif)$/i.test(media.mime || '') || /\.(?:jpe?g|png|webp)$/i.test(media.name || ''))
   if (photoFile && media.buffer.length > MAX_PHOTO_FILE)
