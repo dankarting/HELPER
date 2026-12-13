@@ -22,6 +22,7 @@ import { state } from './store.js'
 import * as groups from './groups.js'
 import * as hwSheet from './schoolwork-sheet.js'
 import * as lookback from './schoolwork-lookback.js'
+import { spokenAgo } from './when-text.js'
 
 const FILE = () => path.join(DATA_DIR, 'schoolwork.json')
 const MAX_CLOSED = 300 // closed items kept for the record; open items are never dropped for room
@@ -731,7 +732,7 @@ export async function summaryText(nowMs = Date.now(), { daily = false, limit = d
   const shownLate = late.slice(0, limit)
   const shownUpcoming = upcoming.slice(0, Math.max(0, limit - shownLate.length))
   const overdueBy = (i) => dayNum(now.day) - dayNum(i.due.day)
-  if (shownLate.length) lines.push('', '⚠️ עבר המועד ואין לי אישור שהוגש:', ...shownLate.map((i) => `• ${itemLine(i, nowMs)}${overdueBy(i) > 1 ? ` (לפני ${overdueBy(i)} ימים)` : ''}`))
+  if (shownLate.length) lines.push('', '⚠️ עבר המועד ואין לי אישור שהוגש:', ...shownLate.map((i) => `• ${itemLine(i, nowMs)}${overdueBy(i) > 1 ? ` (לפני ${spokenAgo(overdueBy(i) * 86400)})` : ''}`))
   if (shownUpcoming.length) lines.push('', ...shownUpcoming.map((i) => `• ${itemLine(i, nowMs)}${i.reported ? ' ❓' : ''}`))
   const hidden = open.length - shownLate.length - shownUpcoming.length
   if (hidden > 0) lines.push('', `ועוד ${hidden} פתוחות שלא נכנסו להודעה. "מה פתוח בשיעורי בית?" מציג את כולן.`)
