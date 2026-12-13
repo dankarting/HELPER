@@ -421,6 +421,9 @@ const wa = await startWhatsApp(async (m) => {
         console.log(`[media] ${input.failed.message}`)
         input.text = `${turnText ? `${turnText}\n` : ''}[הוא שלח ${carrier.photo ? 'תמונה' : 'קובץ'}, אבל לא הצלחתי להוריד ${carrier.photo ? 'אותה' : 'אותו'} מוואטסאפ${/[\u0590-\u05FF]/.test(input.failed.message) ? ` (${input.failed.message})` : ''}. אמור לו את זה בקצרה, ענה על מה שכתב אם אפשר בלי הקובץ, ובקש שישלח שוב.]`
       }
+      // Several messages answered together: one answer to all of them, the way a person who read them all replies.
+      const said = group.filter((g) => String(g.text || '').trim()).length
+      if (said > 1) input.text = `[${said} הודעות ששלח ברצף, כל אחת בשורה. ענה על כולן בתשובה אחת]\n${input.text}`
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
       if (late)
         input.text = group.length > 1
