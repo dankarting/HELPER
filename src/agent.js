@@ -72,6 +72,8 @@ export function persona(domains, outbound = true) {
   } catch {
     return 'קצר, ענייני וידידותי.'
   }
+  // ANTICIPATE=off: the "already done" rule goes, and the offer rules (4.2) are what is left.
+  if (!config.anticipate) text = text.split('\n').filter((line) => !/^(?:- \*\*Already done\.\*\*|ALREADY DONE )/.test(line)).join('\n')
   if (!domains) return text
   return text
     .split(/(?=^## \d+\. )/m)

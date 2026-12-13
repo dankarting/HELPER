@@ -154,6 +154,15 @@ for (const text of ['מה נשמע?', 'תודה אחי', 'סבבה', 'מה דע�
   ok(/## 2\. Your voice/.test(chat) && /## 10\. Permission/.test(chat), 'voice and permission rules are always there')
   ok(!/## 16\. Teaching/.test(chat) && /## 16\. Teaching/.test(persona(new Set(['school']), false)), 'teaching rules come with school')
   ok(chat.length < whole.length * 0.8, `a reply carries a shorter persona (${chat.length} vs ${whole.length})`)
+  ok(/\*\*Already done\.\*\*/.test(chat), 'the already-done rule is in every reply')
+  config.anticipate = false
+  ok(!/Already done/.test(persona(new Set(), false)) && /## 2\. Your voice/.test(persona(new Set(), false)), 'ANTICIPATE=off takes only that rule out')
+  const wasLight = config.llm.light
+  config.llm.light = true
+  const short = persona(new Set(), false)
+  config.anticipate = true
+  ok(!/ALREADY DONE/.test(short) && /ALREADY DONE/.test(persona(new Set(), false)), 'light mode: the short persona has it, and the switch takes it out')
+  config.llm.light = wasLight
 }
 
 // ── a tool routing left out still runs when the model names it ──────────────
