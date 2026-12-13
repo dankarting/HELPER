@@ -67,7 +67,9 @@ export function modelsLine() {
   const chat = chatModel()
   const why = state.modelOverride ? '/model' : primaryOn() ? 'LLM_PRIMARY_MODEL' : brain.from
   const background = config.llm.cheapModel || config.llm.model
-  return `chat: ${chat} | planner: ${turnModel({ source: 'whatsapp' })} (${why}) | live calls: ${turnModel({ source: 'live' })} | background: ${background}`
+  // Serious work (turns, background tasks, the crew, computer use) is on the brain; learning is on free models only.
+  const learning = freeRoute() ? config.llm.free : 'off'
+  return `chat: ${chat} | planner: ${turnModel({ source: 'whatsapp' })} (${why}) | live calls: ${turnModel({ source: 'live' })} | background: ${background} | learning: ${learning}`
 }
 
 // Until when each model is out of its per-minute budget, as the provider last reported it.

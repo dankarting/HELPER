@@ -138,7 +138,9 @@ for (const text of ['מה נשמע?', 'תודה אחי', 'סבבה', 'מה דע�
   const chat = _test.systemPrompt('', '', '', pickDomains('מה נשמע?'), false)
   const pc = _test.systemPrompt('', '', '', pickDomains('תכבה מסכים'), false)
   const travel = _test.systemPrompt('', '', '', pickDomains('תמצא לי טיסה זולה'), false)
-  ok(chat.length < full.length * 0.75, `small talk gets a much shorter system prompt (${chat.length} vs ${full.length} chars)`)
+  // 0.77 since 13 Dec 2026: the finishing rules (persona 3.1-3.3) are in every reply on purpose, as Naor asked.
+  // Small talk still drops a quarter of the prompt; this guards against anything more creeping into every turn.
+  ok(chat.length < full.length * 0.77, `small talk gets a much shorter system prompt (${chat.length} vs ${full.length} chars)`)
   ok(!/pc_display_off/.test(chat) && /pc_display_off/.test(pc), 'the computer rules come with a computer request only')
   ok(/tool_search/.test(chat) && /pc \(המחשב בבית\)/.test(chat), 'small talk still sees the menu of what it can open')
   ok(/find_flights/.test(travel) && /שאלה אחת/.test(travel), 'a flight request gets the travel playbook')

@@ -24,6 +24,7 @@ const check = (cond, name) => {
 // ── the free model ──
 check(config.llm.free === 'openrouter/free', 'free router is the default')
 check(llm.freeRoute()?.url === 'https://openrouter.ai/api/v1/chat/completions', 'through the main provider when it is OpenRouter')
+check(/\| learning: openrouter\/free$/.test(llm.modelsLine()) && /chat: anthropic\/claude-sonnet-5\.5/.test(llm.modelsLine()), 'status: Sonnet for the work, the free router for learning')
 
 const calls = []
 const reply = (status, body, headers = {}) => async (url, init) => {
