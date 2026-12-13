@@ -170,6 +170,8 @@ const HELP = `*פקודות*
 
 let pairCode = null
 let pendingConfirm = null
+// The words of that question (with how to answer it), to ask again when he writes "?" while it waits.
+let pendingQuestion = ''
 let settingsPage = ''
 let queue = Promise.resolve()
 // The turn that is running for a WhatsApp message ({ ac: AbortController, done: Promise }), so "עצור" can end it.
@@ -307,6 +309,10 @@ const wa = await startWhatsApp(async (m) => {
     resetHistory()
     return wa.send(state.owner.jid, line('newChat'))
   }
+  // "נו?" / "?" while a yes-or-no question of ours waits: it is waiting for him, so the question comes back, and
+  // stays open, instead of a "?" cancelling it.
+  if (pendingConfirm && pendingQuestion && !m.hasMedia && !m.quoted && !parseAnswer(text) && isNudge(text))
+    return wa.send(state.owner.jid, `מחכה לתשובה שלך על זה:\n${pendingQuestion}`)
   if (pendingConfirm) {
     const resolve = pendingConfirm
     pendingConfirm = null
@@ -645,6 +651,7 @@ function askOnce(question, media, scope) {
     }
     pendingConfirm = done
     const text = `🔐 ${question}\n${answerHint(scope?.key)}`
+    pendingQuestion = text
     const sent = media ? wa.sendMedia(state.owner.jid, { ...media, caption: text }).catch(() => wa.send(state.owner.jid, text)) : wa.send(state.owner.jid, text)
     sent.catch(() => done(false))
   })
