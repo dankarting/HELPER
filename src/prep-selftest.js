@@ -130,6 +130,27 @@ config.prepEvening = '21:00'
   config.briefCity = keep.city
 }
 
+// A meeting moved to a new time: the reminder follows it (PREP_FOLLOW_MOVES).
+{
+  const keep = state.reminders
+  state.reminders = []
+  await prepareDay(now, { fetchFn, events: [{ uid: 'm', start: at(16), title: 'פגישה', location: 'חיפה' }] })
+  ok(state.reminders.length === 1 && new Date(state.reminders[0].at).getHours() === 15, 'set for the 16:00 meeting')
+  const lines2 = await prepareDay(now, { fetchFn, events: [{ uid: 'm', start: at(18), title: 'פגישה', location: 'חיפה' }] })
+  ok(state.reminders.length === 1 && new Date(state.reminders[0].at).getHours() === 17 && Date.parse(state.reminders[0].until) === at(18).getTime() && lines2.length === 1, 'moved to 18:00: one reminder, at the new time')
+  await prepareDay(now, { fetchFn, events: [{ uid: 'other', start: at(19), title: 'משהו אחר', location: 'nowhere' }] })
+  ok(state.reminders.length === 1 && state.reminders[0].prep === 'm', 'the meeting missing from the list (cancelled or a calendar error): left as it is')
+  state.reminders.push({ id: 'R2', text: 'כדאי לצאת לחוג', at: new Date(2026, 11, 15, 16, 20).toISOString(), repeat: 'none', prep: 'weekly', until: new Date(2026, 11, 15, 17).toISOString() })
+  await prepareDay(now, { fetchFn, events: [{ uid: 'weekly', start: at(17), title: 'חוג', location: 'חיפה' }] })
+  ok(state.reminders.some((r) => r.id === 'R2'), "a recurring event today does not move tomorrow's occurrence")
+  state.reminders = state.reminders.filter((r) => r.prep === 'm')
+  config.prepFollowMoves = false
+  await prepareDay(now, { fetchFn, events: [{ uid: 'm', start: at(20), title: 'פגישה', location: 'חיפה' }] })
+  ok(state.reminders.length === 1 && Date.parse(state.reminders[0].until) === at(18).getTime(), 'PREP_FOLLOW_MOVES=off: stays at the old time')
+  config.prepFollowMoves = true
+  state.reminders = keep
+}
+
 // A leave reminder that could only ring after its event began is dropped, not sent late (PREP_SKIP_LATE).
 {
   const { _test } = await import('./scheduler.js')

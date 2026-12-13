@@ -70,6 +70,21 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, 23, 59, 59, 999).getTime()
   const today = events.filter((e) => e.location && new Date(e.start).getTime() > Math.max(from, now.getTime()) && new Date(e.start).getTime() <= end).slice(0, MAX_EVENTS)
   if (!today.length) return []
+  // The same event at a new time: its old leave reminder goes, so the loop below sets one for the new time. Only on
+  // a positive sighting of the moved event; a missing event (cancelled, or a calendar that failed) changes nothing.
+  if (config.prepFollowMoves) {
+    const moved = new Set()
+    for (const e of today) {
+      if (!e.uid) continue
+      // A recurring event shares its uid with every occurrence, so only a reminder for the same day counts as moved.
+      const r = state.reminders.find((x) => x.prep === e.uid && x.until && new Date(x.until).toDateString() === new Date(e.start).toDateString())
+      if (r && Date.parse(r.until) !== new Date(e.start).getTime()) moved.add(r)
+    }
+    if (moved.size) {
+      state.reminders = state.reminders.filter((r) => !moved.has(r))
+      save()
+    }
+  }
   // From where he is: his last shared location, else his city.
   // A location older than PREP_FRESH_HOURS gives way to his city; with no city, the last location is still used.
   const loc = state.location?.lat != null ? state.location : null

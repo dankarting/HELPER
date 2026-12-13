@@ -125,6 +125,9 @@ const build = () => ({
   prepSkipLate: env('PREP_SKIP_LATE', 'on').toLowerCase() !== 'off',
   // How old a shared location may be and still count as where he leaves from (hours, default 12). Older, his city is
   // used instead (BRIEF_CITY), so yesterday's location in Tel Aviv does not set today's drive. off = always the last one.
+  // PREP_FOLLOW_MOVES=off: a leave reminder stays at its old time when the meeting is moved. On, the next run (morning,
+  // every 3 hours, evening) sees the new time for the same event and sets the reminder again for it.
+  prepFollowMoves: env('PREP_FOLLOW_MOVES', 'on').toLowerCase() !== 'off',
   prepFreshHours: ((v) => (v === 'off' ? 0 : Number(v) > 0 ? Number(v) : 12))(env('PREP_FRESH_HOURS', '12').toLowerCase()),
   anticipate: env('ANTICIPATE', 'on').toLowerCase() !== 'off',
   // The finishing rules (persona 3.1 and 3.2): define done, right source, check the source proves the exact claim,
