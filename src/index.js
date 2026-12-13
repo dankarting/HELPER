@@ -66,7 +66,7 @@ import { panelContext } from './panel-scopes.js'
 import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat, recoverInstinct, flushInstinctRecovery, instinctRecoveryPending, reconcileInstinctRecovery } from './instinct.js'
 import { workReaction } from './work-reaction.js'
 import { createBurst, joinTexts, textsOf } from './burst.js'
-import { withReplyContext } from './reply-context.js'
+import { withReplyContext, withoutNotes } from './reply-context.js'
 import { createAskTracker } from './reaction-answer.js'
 import { thanksReaction } from './thanks.js'
 import { approvalScope, preApproved, remember, parseAnswer, answerHint, toolLabel, trustCommand, noteOutcome } from './approvals.js'
@@ -369,7 +369,9 @@ const wa = await startWhatsApp(async (m) => {
   if (quick) return wa.send(state.owner.jid, quick.reply)
   // "נו?" / "מה קורה?" while his answer is being worked on: where it stands, at once, instead of a second answer
   // after the first (src/nudge.js). A swipe-reply, a file or a forward is a message of its own and goes on.
-  if (activeTurn && !m.hasMedia && !m.quoted && !m.forwarded && !m.location && isNudge(text)) return wa.send(state.owner.jid, progressLine(activeTurn))
+  // The same words as the message being answered, sent again because it seemed stuck, are such a nudge too.
+  if (activeTurn && !m.hasMedia && !m.quoted && !m.forwarded && !m.location && (isNudge(text) || activeTurn.said?.includes(text)))
+    return wa.send(state.owner.jid, progressLine(activeTurn))
   const epoch = stopEpoch
   // From here the message waits for the model. It is logged, and a watchdog speaks up if no answer leaves.
   const msgId = m.key?.id
@@ -399,7 +401,7 @@ const wa = await startWhatsApp(async (m) => {
     const turnText = joinTexts(group)
     const ac = new AbortController()
     let finish
-    activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId, ids: [msgId, ...joined], started: Date.now(), step: null }
+    activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId, ids: [msgId, ...joined], started: Date.now(), step: null, said: textsOf(group).map((t) => withoutNotes(t).trim()) }
     wa.typing(state.owner.jid)
     // A long turn (search, several pages) outlasts one typing indicator. Once the answer is known to be spoken,
     // it shows "recording" instead.
