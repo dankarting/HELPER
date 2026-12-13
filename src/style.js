@@ -142,6 +142,8 @@ function whatsappFormat(text) {
     .replace(/__(.+?)__/g, '_$1_')
     .replace(/~~([^~\n]+)~~/g, '~$1~')
     .replace(/^(\s*)[-*]\s+(?=\S)/gm, '$1• ')
+    // A markdown picture is only its link in a chat: "![מפה](url)" reads as "מפה: url", not "!מפה: url".
+    .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g, (_, alt, url) => (alt.trim() ? `${alt.trim()}: ${url}` : url))
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => (label === url ? url : `${label}: ${url}`))
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, '')
     // Other bullet marks, and a bullet glued to its text, become WhatsApp's one bullet: "• item".
