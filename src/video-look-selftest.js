@@ -39,6 +39,13 @@ const ok = (cond, name) => {
   ok(/שלח GIF/.test(gif.text) && !/נשמע/.test(gif.text), 'a GIF is not transcribed')
 }
 
+// A video sent as a file goes the same way.
+{
+  const { prepare } = await import('./media.js')
+  const r = await prepare({ text: 'מה רואים', media: { kind: 'file', buffer: Buffer.from('not a video'), mime: 'application/octet-stream', name: 'clip.MOV' } })
+  ok(/שלח סרטון/.test(r.text) && !/אין לך אפשרות לקרוא סוג כזה/.test(r.text), `a .MOV file is a video: ${r.text}`)
+}
+
 // The real thing, where ffmpeg is installed (it is in the Docker image).
 if (spawnSync('ffmpeg', ['-version']).status === 0) {
   const make = (name, args) => (spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, path.join(tmp, name)]).status === 0 ? fs.readFileSync(path.join(tmp, name)) : null)

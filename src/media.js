@@ -210,7 +210,9 @@ export async function prepare({ text, media }) {
   // a spoken message, so the answer stays in writing.
   if (media.kind === 'file' && (/^audio\//i.test(media.mime || '') || /\.(?:m4a|mp3|ogg|opus|wav|aac)$/i.test(media.name || '')))
     return { text: `${text ? `${text}\n` : ''}[קובץ שמע "${media.name}", תמלול] ${await transcribe({ ...media, mime: /^audio\//i.test(media.mime || '') ? media.mime : AUDIO_EXT[String(media.name).split('.').pop().toLowerCase()] })}` }
-  // A video: one frame to look at and what is said in it. Without ffmpeg, only what he wrote with it.
+  // A video (also one sent as a file): one frame to look at and what is said in it. Without ffmpeg, only what he
+  // wrote with it.
+  if (media.kind === 'file' && (/^video\//i.test(media.mime || '') || /\.(?:mp4|mov|m4v|webm|mkv|3gp)$/i.test(media.name || ''))) media = { ...media, kind: 'video' }
   if (media.kind === 'video') return seeVideo(text, words, media)
   if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[הודעה קולית, תמלול] ${await transcribe(media)}`, voice: true }
   // A photo sent as a file (to keep its quality) is still a photo. A very large one is more than the model takes.
