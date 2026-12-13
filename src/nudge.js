@@ -39,7 +39,18 @@ const STEPS = [
   [/^vm_|^run_|sandbox/, 'מריץ את זה'],
   [/flight|stays|shopping|israel_/, 'משווה אפשרויות'],
   [/^memory|^remember|^forget/, 'בודק מה אני זוכר'],
-  [/^web_|search|fetch|browse|scrap|obscura/, 'מחפש ברשת'],
+  [/weather|air_quality|sun_times/, 'בודק מזג אוויר'],
+  [/news|hackernews|_rss$/, 'קורא חדשות'],
+  [/^track_package/, 'בודק את המשלוח'],
+  [/^compare_prices/, 'משווה מחירים'],
+  [/gemini/, 'מתייעץ עם Gemini'],
+  [/instinct/, 'מדבר עם Instinct'],
+  [/^school_|^classroom/, 'בודק שיעורי בית'],
+  [/^google_home/, 'מדבר עם הבית החכם'],
+  [/^play_/, 'מפעיל את זה'],
+  [/^(?:sheets|slides)_edit|^office_|^files_|^(?:read|write)_file$/, 'עובד על הקובץ'],
+  [/^get_timetable/, 'בודק לוח זמנים'],
+  [/^web_|search|fetch|browse|scrap|obscura|read_page/, 'מחפש ברשת'],
 ]
 export function stepLabel(name) {
   const n = String(name || '')
