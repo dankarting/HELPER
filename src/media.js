@@ -153,6 +153,11 @@ export const spokenText = (text) =>
     .replace(/https?:\/\/\S+/g, 'קישור')
     .replace(/[*_~`]/g, '')
     .replace(/^[•\-]\s*/gm, '')
+    // Math signs (src/style.js turns LaTeX into them) are said in words, as a person reads them out.
+    .replace(/\s*×\s*/g, ' כפול ').replace(/\s*÷\s*/g, ' חלקי ').replace(/\s*±\s*/g, ' פלוס מינוס ')
+    .replace(/√/g, 'שורש ').replace(/²/g, ' בריבוע').replace(/³/g, ' בשלישית').replace(/π/g, 'פאי')
+    .replace(/\s*≤\s*/g, ' קטן או שווה ל').replace(/\s*≥\s*/g, ' גדול או שווה ל').replace(/\s*≠\s*/g, ' שונה מ').replace(/\s*≈\s*/g, ' בערך ')
+    .replace(/(\d)°/g, '$1 מעלות').replace(/ = /g, ' שווה ')
     .slice(0, MAX_SPOKEN)
     .trim()
 

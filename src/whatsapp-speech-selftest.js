@@ -243,6 +243,7 @@ try {
     assert.equal(texts.at(-1), identifier)
   })
   check('legacy non-WhatsApp sanitizer is unchanged', () => assert.equal(spokenText('file_name_v2'), 'filenamev2'))
+  check('math signs are said in words', () => assert.equal(spokenText('x² = √16 × 2, בערך 90°'), 'x בריבוע שווה שורש 16 כפול 2, בערך 90 מעלות'))
   const beforeFetch = calls.length
   const beforeEdge = edgeCalls.length
   await assert.rejects(speak('א'.repeat(1501), { prepared: true }), /budget/)
