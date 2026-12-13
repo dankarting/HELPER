@@ -22,10 +22,17 @@ async function json(url, fetchFn) {
   return res.json()
 }
 
+// OpenStreetMap's public geocoder asks for at most one request a second.
+let lastLookup = 0
+const pause = (ms) => new Promise((r) => setTimeout(r, ms))
+
 // An event's place → { lat, lng }, or null when OpenStreetMap does not know it.
 export async function placeOf(text, fetchFn = fetch) {
   const q = String(text || '').trim()
   if (!q || /^https?:\/\//i.test(q) || /zoom|meet\.google|teams|אונליין|online/i.test(q)) return null
+  const wait = lastLookup + 1100 - Date.now()
+  if (wait > 0) await pause(wait)
+  lastLookup = Date.now()
   const found = await json(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=il&accept-language=he&q=${encodeURIComponent(q)}`, fetchFn)
   const r = found?.[0]
   return r ? { lat: Number(r.lat), lng: Number(r.lon) } : null
