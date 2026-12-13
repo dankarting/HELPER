@@ -75,6 +75,9 @@ export function persona(domains, outbound = true) {
   }
   // ANTICIPATE=off: the "already done" rule goes, and the offer rules (11.2) are what is left.
   if (!config.anticipate) text = text.split('\n').filter((line) => !/^(?:- \*\*Already done\.\*\*|ALREADY DONE )/.test(line)).join('\n')
+  // FINISH_RULES=off: the finishing rules (3.1, 3.2 and their short form) go. The markers never reach the model.
+  text = text.replace(/<!-- finish -->\n?([\s\S]*?)<!-- \/finish -->\n?/g, (_, body) => (config.finishRules ? body : ''))
+  if (!config.finishRules) text = text.split('\n').filter((line) => !/^(?:FINISHING|NEW TASKS) \(/.test(line)).join('\n')
   if (!domains) return text
   return text
     .split(/(?=^## \d+\. )/m)
