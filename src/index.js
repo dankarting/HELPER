@@ -597,12 +597,13 @@ function tellUnreadable({ count }) {
   wa.send(state.owner.jid, line('unreadable', more)).catch(() => {})
 }
 
-// A deploy at night waits for the morning: one note then for everything that changed (src/release-notes.js).
+// A deploy at night waits for the morning, and one soon after the last note waits out UPDATE_NOTES_GAP: one note
+// then for everything that changed (src/release-notes.js).
 let releaseLater = null
 function tellRelease() {
   announceRelease({ send: (text) => wa.send(state.owner.jid, text), quiet: () => inQuietHours() })
     .then((r) => {
-      if (r?.reason !== 'quiet' || releaseLater) return
+      if ((r?.reason !== 'quiet' && r?.reason !== 'soon') || releaseLater) return
       releaseLater = setTimeout(() => {
         releaseLater = null
         if (state.owner) tellRelease()

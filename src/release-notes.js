@@ -74,7 +74,9 @@ const SYSTEM = `אתה כותב לנאור הודעת וואטסאפ קצרה ב
 // but only MAX_ATTEMPTS times, so a restart loop cannot keep messaging him.
 // quiet() => true while it is night (quiet hours): nothing is sent or marked, so the next try, after quiet hours,
 // sums up every deploy since the last note in one message instead of one message per deploy at night.
-export async function announceRelease({ send, ask, info, file = stateFile(), enabled = config.updateNotes, quiet } = {}) {
+// gapMinutes (UPDATE_NOTES_GAP, default 180): a deploy soon after the last note waits the same way, so a busy
+// afternoon of small deploys is one note, not one each. 0 = a note per deploy, as before.
+export async function announceRelease({ send, ask, info, file = stateFile(), enabled = config.updateNotes, quiet, gapMinutes = config.updateNotesGap, now = Date.now() } = {}) {
   if (!enabled) return { sent: false, reason: 'off' }
   const build = info || readBuildInfo()
   const sha = String(build.sha || '')
@@ -82,12 +84,16 @@ export async function announceRelease({ send, ask, info, file = stateFile(), ena
   const prev = readState(file)
   if (prev?.sha === sha && prev.announced) return { sent: false, reason: 'same' }
   if (quiet?.()) return { sent: false, reason: 'quiet' }
+  const lastAt = Number(prev?.at) || 0
+  if (gapMinutes > 0 && lastAt && now - lastAt < gapMinutes * 60000) return { sent: false, reason: 'soon', at: lastAt + gapMinutes * 60000 }
   const attempts = prev?.sha === sha ? Number(prev.attempts) || 0 : 0
   if (attempts >= MAX_ATTEMPTS) return { sent: false, reason: 'gave-up' }
   const nextAttempts = attempts + 1
-  writeState(file, { sha, attempts: nextAttempts, announced: false })
+  // from: the last sha a note went out for, kept through failed tries so the next note still lists every change.
+  const from = prev?.announced ? prev.sha : prev?.from || (prev?.sha !== sha ? prev?.sha : '')
+  writeState(file, { sha, attempts: nextAttempts, announced: false, from, at: lastAt || undefined })
   const first = !prev?.sha
-  const commits = (first ? (build.commits || []).slice(0, 1) : commitsSince(build, prev.sha)).map((c) => ({
+  const commits = (first ? (build.commits || []).slice(0, 1) : commitsSince(build, from || prev.sha)).map((c) => ({
     sha: c.sha,
     subject: redact(c.subject || ''),
     body: redact(c.body || ''),
@@ -113,6 +119,6 @@ export async function announceRelease({ send, ask, info, file = stateFile(), ena
   } catch {
     return { sent: false, reason: 'send-failed', attempts: nextAttempts }
   }
-  writeState(file, { sha, attempts: nextAttempts, announced: true })
+  writeState(file, { sha, attempts: nextAttempts, announced: true, at: now })
   return { sent: true, attempts: nextAttempts, text }
 }

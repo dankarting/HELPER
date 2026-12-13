@@ -273,6 +273,8 @@ const build = () => ({
   learning: ['on', '1', 'true', 'yes'].includes(env('SELF_LEARNING').toLowerCase()),
   // One Hebrew WhatsApp note after a deploy. UPDATE_NOTES=off skips it; anything else (including unset) sends.
   updateNotes: !['off', '0', 'false', 'no'].includes(env('UPDATE_NOTES', 'on').toLowerCase()),
+  // Minutes between two update notes: deploys inside the gap wait and go out together (src/release-notes.js).
+  updateNotesGap: Math.max(0, Number(env('UPDATE_NOTES_GAP', '180')) || 0),
   // Agent mode (src/planner.js): a goal of several stages gets a plan, steps and a check against "done" before the
   // answer. The plan stays to itself by default: a card before the answer splits one reply into two messages.
   // AGENT_SHOW_PLAN=on sends it once in the chat.

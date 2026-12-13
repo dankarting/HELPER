@@ -98,5 +98,26 @@ r = await notes.announceRelease({
 })
 ok(r.reason === 'gave-up' && sent.length === 0, 'a crash loop stops after two attempts')
 
+// A deploy soon after the last note waits, then one note lists both deploys.
+const t0 = Date.parse('2026-12-13T15:00:00Z')
+fs.writeFileSync(file, JSON.stringify({ sha: '67864eb90583cf9950e2beca187f4a6f132174f7', attempts: 1, announced: true, at: t0 }))
+sent.length = 0
+const fallback = async () => { throw new Error('no model') }
+r = await notes.announceRelease({ send: async (t) => sent.push(t), ask: fallback, info, file, enabled: true, gapMinutes: 180, now: t0 + 60 * 60000 })
+ok(r.reason === 'soon' && sent.length === 0 && JSON.parse(fs.readFileSync(file, 'utf8')).announced === true, 'an hour after the last note: waits, marks nothing')
+r = await notes.announceRelease({ send: async (t) => sent.push(t), ask: fallback, info, file, enabled: true, gapMinutes: 180, now: t0 + 181 * 60000 })
+ok(r.sent && sent[0].includes('קבוצות ומצב סוכן') && sent[0].includes('תיקון מנעול'), 'after the gap: one note with both deploys')
+ok(JSON.parse(fs.readFileSync(file, 'utf8')).at === t0 + 181 * 60000, 'the new note time is kept')
+sent.length = 0
+fs.writeFileSync(file, JSON.stringify({ sha: older, attempts: 1, announced: true, at: t0 }))
+r = await notes.announceRelease({ send: async (t) => sent.push(t), ask: fallback, info, file, enabled: true, gapMinutes: 0, now: t0 + 60000 })
+ok(r.sent, 'UPDATE_NOTES_GAP=0: a note per deploy, as before')
+// A failed send keeps the range: the retry still lists the commits since the last real note.
+fs.writeFileSync(file, JSON.stringify({ sha: '67864eb90583cf9950e2beca187f4a6f132174f7', attempts: 1, announced: true }))
+await notes.announceRelease({ send: async () => { throw new Error('down') }, ask: fallback, info, file, enabled: true })
+sent.length = 0
+r = await notes.announceRelease({ send: async (t) => sent.push(t), ask: fallback, info, file, enabled: true })
+ok(r.sent && sent[0].includes('תיקון מנעול'), `a retry after a failed send still lists every change: ${sent[0]}`)
+
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`${passed} בדיקות עברו, 0 נכשלו`)
