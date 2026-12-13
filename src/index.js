@@ -316,12 +316,14 @@ const wa = await startWhatsApp(async (m) => {
       resolve(false)
     }
     const running = activeTurn
+    // Messages still gathering or waiting in line are dropped too, so "אין מה לעצור" would be wrong then.
+    const waiting = burst.size()
     stopEpoch++
     running?.ac.abort()
     const stoppedJobs = stopJobs()
     // The conversation with Instinct (src/instinct.js) ends too.
     if (stopInstinctChat()) stoppedJobs.push('השיחה עם Instinct')
-    if (command === 'stop') return wa.send(state.owner.jid, running || stoppedJobs.length ? `עצרתי${stoppedJobs.length ? `, כולל ${stoppedJobs.map((t) => `"${t}"`).join(', ')} שרץ ברקע` : ''}.` : 'אין מה לעצור.')
+    if (command === 'stop') return wa.send(state.owner.jid, running || waiting || stoppedJobs.length ? `עצרתי${stoppedJobs.length ? `, כולל ${stoppedJobs.map((t) => `"${t}"`).join(', ')} שרץ ברקע` : ''}.` : 'אין מה לעצור.')
     // The stopped turn rolls its own messages back; the history is cleared only after that, never under it.
     if (running) await Promise.race([running.done, new Promise((r) => setTimeout(r, 10000))])
     resetHistory()
