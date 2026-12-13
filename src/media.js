@@ -162,6 +162,9 @@ export const spokenText = (text) =>
     .replace(/₪\s?(\d+(?:[.,]\d+)*)/g, '$1 שקל').replace(/(\d)\s?(?:₪|ש"ח|ש״ח)/g, '$1 שקל')
     .replace(/\$\s?(\d+(?:[.,]\d+)*)/g, '$1 דולר').replace(/€\s?(\d+(?:[.,]\d+)*)/g, '$1 יורו').replace(/(\d)\s?€/g, '$1 יורו')
     .replace(/(\d)\s?%/g, '$1 אחוז')
+    // Hebrew abbreviations a voice reads as letters.
+    .replace(/(?<![א-ת])קמ["״]ש(?![א-ת])/g, 'קילומטר לשעה').replace(/(?<![א-ת])ק["״]מ(?![א-ת])/g, 'קילומטר')
+    .replace(/(?<![א-ת])ק["״]ג(?![א-ת])/g, 'קילו').replace(/(?<![א-ת])וכו['׳]/g, 'וכולי')
     // Emoji are not read out ("פרצוף מחייך"); a person reading the message aloud skips them.
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
     .replace(/[ \t]{2,}/g, ' ')
