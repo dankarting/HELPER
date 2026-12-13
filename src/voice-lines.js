@@ -68,6 +68,8 @@ export const LINES = {
     'לא הצלחתי לסיים את הבדיקה. נסה לשאול שאלה ממוקדת יותר.',
     'נתקעתי באמצע ולא הגעתי לתשובה. תגיד לי מה הכי חשוב לך מזה ואתחיל משם.',
   ],
+  // src/agent.js: a background task finished. He gets the result as from a person, not under a bold title.
+  jobDone: [(name, result) => `*${name}*\n${result}`, (name, result) => `סיימתי את ${q(name)}.\n\n${result}`],
   // src/agent.js: a background task failed.
   jobFailed: [(name, why) => `המשימה ${q(name)} לא הסתיימה: ${why}`, (name, why) => `לא סיימתי את ${q(name)}: ${why}`],
   // src/inbox.js: the watchdog over his messages.

@@ -334,7 +334,7 @@ export function noteDelivered(title, failed = false) {
 export const backgroundDone = ({ external, send }) => async (name, result, error) => {
   if (!result && !error) return
   const failed = !result
-  const text = failed ? line('jobFailed', name, humanError(error)) : `*${name}*\n${result}`
+  const text = failed ? line('jobFailed', name, humanError(error)) : line('jobDone', name, result)
   if (failed || external) noteBackground(name, text, failed)
   await send(text)
   noteDelivered(name, failed)
