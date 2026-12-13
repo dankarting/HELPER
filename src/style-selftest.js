@@ -101,6 +101,15 @@ assert.equal(polish('המשמרות:\n\n| יום | שעה |\n|---|---|\n| א | 1
 assert.equal(polish('| שם | תפקיד | טלפון |\n| :--- | :---: | ---: |\n| דני | מנהל | 050 |\n| רון | | 052 |'), '• דני: תפקיד מנהל, טלפון 050\n• רון: טלפון 052')
 assert.equal(polish('a | b, and | c | are not a table'), 'a | b, and | c | are not a table')
 passed += 3
+// LaTeX from a homework answer reads as plain math; prices with $ stay as they are.
+assert.equal(polish('הפתרון: \\( x = \\frac{3}{4} \\)'), 'הפתרון: x = 3/4')
+assert.equal(polish('$$x^2 + 2x \\cdot 3 = 10$$'), 'x² + 2x · 3 = 10')
+assert.equal(polish('השטח הוא $\\sqrt{16} \\times 2 = 8$ סמ"ר, כש-$a$ הצלע'), 'השטח הוא √16 × 2 = 8 סמ"ר, כש-a הצלע')
+assert.equal(polish('$x_{1} = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$'), 'x_1 = (-b ± √(b²-4ac))/2a')
+assert.equal(polish('זה עולה $5 ועוד $10 משלוח'), 'זה עולה $5 ועוד $10 משלוח')
+assert.equal(polish('```\necho $HOME $PATH=1\n```'), '```\necho $HOME $PATH=1\n```')
+assert.equal(polish('תריץ `echo $HOME = $USER` בטרמינל'), 'תריץ `echo $HOME = $USER` בטרמינל')
+passed += 7
 passed++
 for (const [err, want] of [
   [new Error('LLM HTTP 503: upstream'), /עמוס/],

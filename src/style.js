@@ -108,8 +108,35 @@ function tables(text) {
   })
 }
 
+// LaTeX (homework answers: \frac{3}{4}, x^2) shows in WhatsApp as raw code. Math between \( \), \[ \], $$ $$, or $ $
+// with a math sign inside (not prices) becomes plain text: 3/4, x², √16, ×.
+const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '-': '⁻', '+': '⁺', n: 'ⁿ' }
+const SYMBOLS = { times: '×', cdot: '·', div: '÷', pm: '±', mp: '∓', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', ne: '≠', approx: '≈', infty: '∞', pi: 'π', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', theta: 'θ', lambda: 'λ', mu: 'μ', sigma: 'σ', Sigma: 'Σ', omega: 'ω', degree: '°', circ: '°', to: '→', rightarrow: '→', Rightarrow: '⇒', cdots: '…', ldots: '…', angle: '∠', perp: '⊥', parallel: '∥', in: '∈', sum: 'Σ', int: '∫' }
+const group = (x) => (/^[\w.]+$/u.test(x) ? x : `(${x})`)
+function plainMath(m) {
+  let t = m.replace(/\\(?:text|mathrm|textbf|mathbf|operatorname)\{([^{}]*)\}/g, '$1').replace(/\\left|\\right/g, '')
+  for (let i = 0; i < 5 && /\\[dt]?frac|\\sqrt/.test(t); i++)
+    t = t
+      .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, (_, a, b) => `${group(a.trim())}/${group(b.trim())}`)
+      .replace(/\\sqrt\[([^\]]+)\]\{([^{}]*)\}/g, (_, n, x) => `${n}√${group(x.trim())}`)
+      .replace(/\\sqrt\{([^{}]*)\}/g, (_, x) => `√${group(x.trim())}`)
+  return t
+    .replace(/\^\{?\\circ\}?/g, '°')
+    .replace(/\\([A-Za-z]+)/g, (all, name) => SYMBOLS[name] ?? (/^(?:sin|cos|tan|log|ln|lim|max|min)$/.test(name) ? name : all.slice(1)))
+    .replace(/\\[,;:! ]|\\quad|\\qquad/g, ' ')
+    .replace(/\^\{([0-9n+-]+)\}|\^([0-9n])/g, (_, a, b) => [...(a ?? b)].map((c) => SUP[c] ?? c).join(''))
+    .replace(/\^\{([^{}]*)\}/g, '^($1)')
+    .replace(/_\{([^{}]*)\}/g, '_$1')
+    .replace(/[{}]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g
+const math = (text) => text.split(/(`[^`\n]+`)/).map((part) => (part.startsWith('`') ? part : mathIn(part))).join('')
+const mathIn = (text) => text.replace(MATH, (all, a, b, c, d) => (d !== undefined && !/[\\^_=]/.test(d) && !/^[A-Za-z]$/.test(d.trim()) ? all : plainMath(a ?? b ?? c ?? d)))
+
 function whatsappFormat(text) {
-  return tables(text)
+  return math(tables(text))
     .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title) => `*${title.replace(/\*+/g, '')}*`)
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
     .replace(/__(.+?)__/g, '_$1_')
