@@ -79,6 +79,10 @@ const parts = splitMessage(long)
 assert.ok(parts.length > 1 && parts.every((p) => p.length <= 1900)); passed++
 assert.equal(parts.join('\n'), long); passed++
 assert.deepEqual(splitMessage(''), []); passed++
+// A cut inside a code block keeps both halves as code.
+const code = 'הנה:\n```\n' + Array.from({ length: 120 }, (_, i) => `line ${i}`).join('\n') + '\n```\nזהו.'
+const codeParts = splitMessage(code, 400)
+assert.ok(codeParts.length > 2 && codeParts.every((p) => p.length <= 404 + 4 && (p.match(/```/g) || []).length % 2 === 0), 'every piece has whole code fences'); passed++
 // A long WhatsApp answer (3500 a piece) is cut between paragraphs, not mid-paragraph.
 const paras = Array.from({ length: 4 }, (_, i) => `פסקה ${i} ` + 'מילה '.repeat(260).trim()).join('\n\n')
 const pieces = splitMessage(paras, 3500)

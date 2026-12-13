@@ -81,8 +81,14 @@ export function splitMessage(text, max = 1900) {
     if (cut < max / 2) cut = rest.lastIndexOf('\n', max)
     if (cut < max / 2) cut = rest.lastIndexOf(' ', max)
     if (cut < max / 2) cut = max
-    out.push(rest.slice(0, cut).trim())
+    let piece = rest.slice(0, cut).trim()
     rest = rest.slice(cut).trim()
+    // A cut inside a code block closes it in this piece and opens it again in the next, so both still show as code.
+    if ((piece.match(/```/g) || []).length % 2) {
+      piece += '\n```'
+      rest = '```\n' + rest
+    }
+    out.push(piece)
   }
   if (rest) out.push(rest)
   return out
