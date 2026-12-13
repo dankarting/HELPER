@@ -44,6 +44,13 @@ export function briefMinutes() {
   return inside ? q.to : brief
 }
 
+// What Helper already did on its own this morning (src/prep.js): one is a sentence, two or more a list.
+export function preparedLines(day) {
+  const prepared = day.prepared || []
+  if (prepared.length === 1) return ['', `כבר הכנתי: ${prepared[0]}`]
+  return prepared.length ? ['', 'כבר הכנתי:', ...prepared.map((p) => `- ${p}`)] : []
+}
+
 // The "only today" morning message: calendar events, tasks and lessons, nothing else.
 export function todayText(day, today) {
   const lines = []
@@ -57,6 +64,7 @@ export function todayText(day, today) {
   part('משימות להיום:', [...(day.tasks || []).map((t) => `${t.title}${t.overdue ? ' (באיחור)' : ''}`), ...(day.reminders || []).map((r) => `${r.time} ${r.text}`)])
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
   part('מהקבוצות:', day.groups || [])
+  lines.push(...preparedLines(day))
   if (day.credit) lines.push('', day.credit)
   const weather = weatherSentence(day.weather)
   if (!lines.length) return config.briefAlways ? `${hello()}${weather ? ` ${weather}` : ''} אין היום יומן, משימות או שיעורים.` : ''
@@ -184,6 +192,7 @@ export function createDelivery(deps) {
     if (agenda.length) lines.push(`היום (${today.toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' })}):`, ...agenda)
     if (day.homework?.length) lines.push('', 'מטלות שאין לי אישור שהוגשו:', ...day.homework.map((h) => `- ${h.title} (${h.course}) - ${h.due}`))
     if (day.groups?.length) lines.push('', 'מהקבוצות:', ...day.groups.map((g) => `- ${g}`))
+    lines.push(...preparedLines(day))
     if (day.credit) lines.push('', day.credit)
 
     // What was already delivered as an interrupt is not repeated here.

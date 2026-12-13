@@ -1,0 +1,83 @@
+// "כבר הכנתי": what Helper does on its own before the day starts, so the morning message can say it is done.
+// Today it is one thing: for each of today's calendar events that has a place, it works out the drive there from
+// where he is and sets him a reminder to leave in time. Only his own reminders, nothing sent to anyone, no AI model:
+// two free lookups per event (OpenStreetMap for the address, the public OSRM router for the drive).
+// A reminder whose time falls in quiet hours, or one he already has around that event, is skipped. He cancels one
+// like any other reminder. PREP=off turns it off.
+import { state, save, newId } from './store.js'
+import { config } from './config.js'
+import { calendarOn, listEvents } from './calendar.js'
+import { inQuietHours } from './outbox.js'
+
+const MAX_EVENTS = 3
+const BUFFER_MIN = 10 // spare minutes on top of the drive
+const UA = { 'User-Agent': 'Helper personal assistant (local)' }
+const hhmm = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
+
+export const prepOn = () => config.prep
+
+async function json(url, fetchFn) {
+  const res = await fetchFn(url, { headers: UA, signal: AbortSignal.timeout(10000) })
+  if (!res.ok) throw new Error(`${res.status}`)
+  return res.json()
+}
+
+// An event's place → { lat, lng }, or null when OpenStreetMap does not know it.
+export async function placeOf(text, fetchFn = fetch) {
+  const q = String(text || '').trim()
+  if (!q || /^https?:\/\//i.test(q) || /zoom|meet\.google|teams|אונליין|online/i.test(q)) return null
+  const found = await json(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=il&accept-language=he&q=${encodeURIComponent(q)}`, fetchFn)
+  const r = found?.[0]
+  return r ? { lat: Number(r.lat), lng: Number(r.lon) } : null
+}
+
+// Minutes by car from one point to another, or null.
+export async function driveMinutes(from, to, fetchFn = fetch) {
+  const d = await json(`https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=false`, fetchFn)
+  const s = d?.routes?.[0]?.duration
+  return typeof s === 'number' ? Math.max(1, Math.round(s / 60)) : null
+}
+
+// The plan for one event, pure: when to leave, or why not. now and start are Dates.
+export function leavePlan({ start, minutes, now, reminders = [], uid }) {
+  if (!minutes) return null
+  const leave = new Date(start.getTime() - (minutes + BUFFER_MIN) * 60000)
+  // Remind a few minutes before leaving, so there is time to get ready.
+  const at = new Date(leave.getTime() - 5 * 60000)
+  if (at <= now) return null
+  if (inQuietHours(at)) return null
+  // He (or an earlier run) already has a reminder for this event, or one in the hour before it.
+  const around = reminders.some((r) => (uid && r.prep === uid) || (Date.parse(r.at) >= start.getTime() - 3600000 - minutes * 60000 && Date.parse(r.at) <= start.getTime()))
+  if (around) return null
+  return { at, leave }
+}
+
+// Runs once, before the morning message. Returns the lines for it ("" items left out). deps for tests.
+export async function prepareDay(now = new Date(), deps = {}) {
+  if (!prepOn() || (process.env.HELPER_OFFLINE === '1' && !deps.fetchFn)) return []
+  const fetchFn = deps.fetchFn || fetch
+  const events = deps.events || (calendarOn() ? await listEvents(1).catch(() => []) : [])
+  const end = new Date(now).setHours(23, 59, 59, 999)
+  const today = events.filter((e) => e.location && new Date(e.start) > now && new Date(e.start) <= end).slice(0, MAX_EVENTS)
+  if (!today.length) return []
+  // From where he is: his last shared location, else his city.
+  let home = state.location?.lat != null ? { lat: state.location.lat, lng: state.location.lng } : null
+  if (!home && config.briefCity) home = await placeOf(config.briefCity, fetchFn).catch(() => null)
+  if (!home) return []
+  const lines = []
+  for (const e of today) {
+    try {
+      const to = await placeOf(e.location, fetchFn)
+      if (!to) continue
+      const minutes = await driveMinutes(home, to, fetchFn)
+      const start = new Date(e.start)
+      const uid = e.uid || `${e.title}|${start.toISOString()}`
+      const plan = leavePlan({ start, minutes, now, reminders: state.reminders, uid })
+      if (!plan) continue
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.`, at: plan.at.toISOString(), repeat: 'none', prep: uid })
+      save()
+      lines.push(`שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ל${e.title}, בערך ${minutes} דק' נסיעה ברכב.`)
+    } catch {}
+  }
+  return lines
+}

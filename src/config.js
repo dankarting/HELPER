@@ -106,6 +106,9 @@ const build = () => ({
   // The name the morning message greets him by ("בוקר טוב, נאור."). OWNER_NAME=off greets with no name.
   // ANTICIPATE=off takes the "already done" rule out of the persona: Helper goes back to offering the next step
   // instead of doing it (persona.md 2.8, persona.short.md ALREADY DONE).
+  // PREP=off: no reminders to leave for today's events with a place, set on their own before the morning message
+  // (src/prep.js).
+  prep: env('PREP', 'on').toLowerCase() !== 'off',
   anticipate: env('ANTICIPATE', 'on').toLowerCase() !== 'off',
   ownerName: env('OWNER_NAME', 'נאור').toLowerCase() === 'off' ? '' : env('OWNER_NAME', 'נאור'),
   // Naor asked (12 Dec 2026) for a summary every morning at 8: that is the default now. DAILY_BRIEF_TIME=off turns it off.
