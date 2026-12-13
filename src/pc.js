@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { config } from './config.js'
+import { spokenAgo } from './when-text.js'
 import { remoteActive, remoteCall } from './pc-bridge.js'
 import { imagesBlocked } from './secret-redact.js'
 
@@ -445,8 +446,8 @@ export function power(action, minutes = 0) {
   const seconds = Math.max(0, Math.round(Number(minutes) * 60))
   const note = lit('Helper: המחשב ייכבה. לביטול: כתוב לעוזר "תבטל כיבוי"')
   if (action === 'cancel') return ps('shutdown.exe /a').then(() => 'הכיבוי בוטל', () => 'לא היה כיבוי מתוזמן')
-  if (action === 'shutdown') return ps(`shutdown.exe /s /t ${seconds} /c ${note}`).then(() => `המחשב ייכבה ${seconds ? `בעוד ${minutes} דקות` : 'עכשיו'}`)
-  if (action === 'restart') return ps(`shutdown.exe /r /t ${seconds} /c ${note}`).then(() => `המחשב יופעל מחדש ${seconds ? `בעוד ${minutes} דקות` : 'עכשיו'}`)
+  if (action === 'shutdown') return ps(`shutdown.exe /s /t ${seconds} /c ${note}`).then(() => `המחשב ייכבה ${seconds ? `בעוד ${spokenAgo(seconds)}` : 'עכשיו'}`)
+  if (action === 'restart') return ps(`shutdown.exe /r /t ${seconds} /c ${note}`).then(() => `המחשב יופעל מחדש ${seconds ? `בעוד ${spokenAgo(seconds)}` : 'עכשיו'}`)
   if (action === 'sleep') return ps(`Start-Sleep -Seconds ${seconds}; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)`, (seconds + 30) * 1000).then(() => 'המחשב נכנס למצב שינה')
   throw new Error(`פעולה לא מוכרת: ${action}`)
 }

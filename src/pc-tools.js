@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { wakeEnabled, wakePc } from './wake.js'
 import * as pc from './pc.js'
+import { spokenAgo } from './when-text.js'
 import { runAdminCommand } from './pc-admin.js'
 import { str, obj, computerEnabled, approved } from './tool-helpers.js'
 
@@ -317,7 +318,7 @@ export const pcTools = [
     async run({ action, minutes = 0 }, ctx) {
       if (action !== 'cancel') {
         const labels = { shutdown: 'כיבוי', restart: 'הפעלה מחדש של', sleep: 'העברת' }
-        const prompt = `${labels[action] || action} המחשב ${minutes > 0 ? `בעוד ${minutes} דקות` : 'עכשיו'}?`
+        const prompt = `${labels[action] || action} המחשב ${minutes > 0 ? `בעוד ${spokenAgo(minutes * 60)}` : 'עכשיו'}?`
         if (!(await approved(ctx, prompt))) return 'המשתמש לא אישר את הפעולה'
       }
       return pc.power(action, minutes)
