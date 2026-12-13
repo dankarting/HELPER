@@ -393,8 +393,10 @@ const wa = await startWhatsApp(async (m) => {
     let finish
     activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId, ids: [msgId, ...joined] }
     wa.typing(state.owner.jid)
-    // A long turn (search, several pages) outlasts one typing indicator.
-    const typing = setInterval(() => wa.typing(state.owner.jid), 8000)
+    // A long turn (search, several pages) outlasts one typing indicator. Once the answer is known to be spoken,
+    // it shows "recording" instead.
+    let recording = false
+    const typing = setInterval(() => wa.typing(state.owner.jid, { voice: recording }), 8000)
     // The message gets a thinking face the moment work starts, swapped for a check mark once the answer has landed.
     let reacted = false
     let answered = false
@@ -407,6 +409,10 @@ const wa = await startWhatsApp(async (m) => {
       if (m.lateSeconds > LATE_NOTE) input.text = `[ההודעה הזאת נכתבה לפני ${Math.round(m.lateSeconds / 60)} דקות, כשהיית כבוי. אתה עונה עליה באיחור - אמור זאת בקצרה, ובדוק אם היא עדיין רלוונטית.]\n${input.text}`
       const wantsVoice = input.voice || state.voiceMode === 'always'
       const spokenReply = Boolean(config.whatsappSpokenReplies && wantsVoice)
+      if (wantsVoice) {
+        recording = true
+        wa.typing(state.owner.jid, { voice: true })
+      }
       // Sending in the owner's name is offered only here, in his own WhatsApp chat, never to scheduled runs or the bridge.
       // messageId is the agent-team dedup key. msgId is the existing team conductor key. Both stay.
       let reply = await runTurn(input.text, { source: 'whatsapp', spokenReply, confirm, sendMedia, say, react, sendAs: wa.sendAs, findContact: wa.findContact, signal: ac.signal, background, msgId, messageId: m.key?.id || m.id }, input.image)
