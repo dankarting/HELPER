@@ -48,7 +48,7 @@ ok(full.includes('משימות להיום:') && full.includes('- להגיש טו
 ok(full.includes('- 18:00 להתקשר לסבתא'), 'reminders count as tasks')
 ok(full.includes('שיעורים:') && full.includes('מתמטיקה'), 'has the lessons')
 ok(!full.includes('עבודה בהיסטוריה') && !full.includes('מטלות'), 'homework is not in it')
-ok(!full.includes('נצבר') && !full.includes('דיוג') && !full.includes('זרקתי'), 'none of the old extras')
+ok(!full.includes('בלילה') && !full.includes('פישינג') && !full.includes('דיוג') && !full.includes('זרקתי'), 'none of the old extras')
 
 const two = todayText({ events: [{ when: '09:00', title: 'פגישה' }, { when: '17:30', title: 'אימון' }] }, date)
 ok(two.includes('ביומן:\n- 09:00 פגישה\n- 17:30 אימון'), 'two events are a list')
@@ -149,7 +149,7 @@ const night = nightText({
   notes: [{ text: 'מטלה חדשה בקלאסרום' }],
   suspicious: [{ title: 'זכית בפרס', source: 'mail/x@y.com' }],
 })
-ok(night.startsWith('נצבר בלילה:') && night.includes('חשבונית חדשה') && night.includes('מטלה חדשה') && night.includes('דיוג'), 'alerts are kept')
+ok(night.startsWith('מה שהגיע בלילה:') && night.includes('חשבונית חדשה') && night.includes('מטלה חדשה') && night.includes('פישינג'), 'alerts are kept')
 ok(!night.includes('כבר נמסר'), 'an alert already delivered is not repeated')
 
 // ── the real thing, from a copy of today's data ──────────────────────────────

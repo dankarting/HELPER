@@ -57,8 +57,8 @@ export function todayText(day, today) {
 export function nightText(s) {
   const held = s.watches.flatMap((w) => w.pending_batch).filter((item) => !s.delivered.includes(item.event_id))
   const lines = [...held.map((item) => `- ${sourceLabel(item.source)}: ${item.title}`), ...s.notes.map((n) => `- ${n.text}`)]
-  if (s.suspicious.length) lines.push(...s.suspicious.map((x) => `- זוהה ניסיון דיוג חשוד: "${x.title}" (${x.source}). לא נגעתי בו`))
-  return lines.length ? ['נצבר בלילה:', ...lines].join('\n') : ''
+  if (s.suspicious.length) lines.push(...s.suspicious.map((x) => `- נראה כמו ניסיון פישינג: "${x.title}" (${x.source}). לא נגעתי בו, עדיף לא ללחוץ`))
+  return lines.length ? ['מה שהגיע בלילה:', ...lines].join('\n') : ''
 }
 
 // deps: { send(text) => Promise<messageId>, now() => Date, getDay() => Promise<{ reminders, events, homework }>,
@@ -180,9 +180,9 @@ export function createDelivery(deps) {
     for (const item of held) bySource.set(item.source, [...(bySource.get(item.source) || []), item])
     const batch = [...bySource].flatMap(([source, items]) => items.map((item) => `- ${sourceLabel(source)}: ${item.title}${item.incomplete ? ' (לא הושלם ניתוח)' : ''}`))
     const notes = s.notes.map((n) => `- ${n.text}`)
-    if (batch.length || notes.length) lines.push('', 'נצבר בלילה:', ...batch, ...notes)
+    if (batch.length || notes.length) lines.push('', 'מה שהגיע בלילה:', ...batch, ...notes)
 
-    if (s.suspicious.length) lines.push('', ...s.suspicious.map((x) => `זוהה ניסיון דיוג חשוד: "${x.title}" (${x.source}). לא נגעתי בו, ועדיף לא ללחוץ על שום דבר בו.`))
+    if (s.suspicious.length) lines.push('', ...s.suspicious.map((x) => `נראה כמו ניסיון פישינג: "${x.title}" (${x.source}). לא נגעתי בו, ועדיף לא ללחוץ על שום דבר בו.`))
     const hasContent = lines.length > 0
     if (s.dropped && hasContent) lines.push('', `זרקתי בשבילך: ${s.dropped} אירועים (שיווק ועדכונים אוטומטיים).`)
 
