@@ -11,7 +11,7 @@ export const styleGuardOn = () => String(process.env.STYLE_GUARD || 'on').toLowe
 // Whole openers, at the very start of a reply, with the punctuation after them.
 const OPENERS = [
   'בטח', 'כמובן', 'בהחלט', 'בשמחה', 'בכיף', 'אין בעיה', 'אשמח לעזור', 'אשמח לעזור לך', 'שאלה מצוינת', 'שאלה טובה', 'שאלה מעולה',
-  'הבנתי', 'הבנתי אותך', 'קיבלתי', 'Sure', 'Of course', 'Certainly', 'Absolutely', 'Great question', 'Good question',
+  'הבנתי', 'הבנתי אותך', 'קיבלתי', 'בוצע', 'Sure', 'Of course', 'Certainly', 'Absolutely', 'Great question', 'Good question',
 ]
 const OPENER = new RegExp(`^(?:${OPENERS.map(escape).join('|')})(?:\\s*[!.,:]+\\s*(?:😊|🙂)?|\\s+(?:😊|🙂))\\s*`, 'u')
 
@@ -140,6 +140,7 @@ function whatsappFormat(text) {
     .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title) => `*${title.replace(/\*+/g, '')}*`)
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
     .replace(/__(.+?)__/g, '_$1_')
+    .replace(/~~([^~\n]+)~~/g, '~$1~')
     .replace(/^(\s*)[-*]\s+(?=\S)/gm, '$1• ')
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => (label === url ? url : `${label}: ${url}`))
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, '')

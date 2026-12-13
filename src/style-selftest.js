@@ -110,6 +110,10 @@ assert.equal(polish('זה עולה $5 ועוד $10 משלוח'), 'זה עולה 
 assert.equal(polish('```\necho $HOME $PATH=1\n```'), '```\necho $HOME $PATH=1\n```')
 assert.equal(polish('תריץ `echo $HOME = $USER` בטרמינל'), 'תריץ `echo $HOME = $USER` בטרמינל')
 passed += 7
+assert.equal(polish('בוצע! שלחתי את ההודעה לדני'), 'שלחתי את ההודעה לדני')
+assert.equal(polish('סגור, קבעתי למחר ב-9.'), 'סגור, קבעתי למחר ב-9.')
+assert.equal(polish('~~ישן~~ חדש'), '~ישן~ חדש')
+passed += 3
 passed++
 for (const [err, want] of [
   [new Error('LLM HTTP 503: upstream'), /עמוס/],
