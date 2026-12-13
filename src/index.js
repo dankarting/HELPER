@@ -373,9 +373,8 @@ const wa = await startWhatsApp(async (m) => {
   // The durable receipt: saved before the message is handed to the queue, and only then out of the in-flight list.
   save()
   m.receipt?.()
-  // Messages he writes in a row are answered once, together (src/burst.js), and so are photos sent in a row (pages
-  // of one worksheet), up to 5. Voice notes and files are answered alone. The other messages of a
-  // joined turn are settled when it starts.
+  // Messages he writes in a row are answered once, together (src/burst.js), with the photos (up to 5) or the one
+  // file, voice note or video among them. The other messages of a joined turn are settled when it starts.
   let joined = []
   const settle = (how) => {
     for (const id of [msgId, ...joined]) state.inbox = inbox.answered(state.inbox || [], id, how)
@@ -386,7 +385,7 @@ const wa = await startWhatsApp(async (m) => {
   // Messages written while the assistant was off join each other (he gets one late answer, not one per message),
   // never the ones written after it came back.
   const late = m.lateSeconds > LATE_NOTE
-  const item = burst.add({ text: withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, getMedia: m.getMedia, joinable: (photo || (Boolean(text) && !m.hasMedia)) && !m.location })
+  const item = burst.add({ text: withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, media: Boolean(m.hasMedia), getMedia: m.getMedia, joinable: (Boolean(text) || Boolean(m.hasMedia)) && !m.location })
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
@@ -409,9 +408,13 @@ const wa = await startWhatsApp(async (m) => {
     const work = workReaction({ mode: config.whatsappWorkReaction, react: (emoji) => wa.react(state.owner.jid, m.key, emoji) })
     const react = (emoji) => (work.yield(), (reacted = true), wa.react(state.owner.jid, m.key, emoji))
     try {
-      // Photos joined with other messages: every photo of the turn, in the order he sent them.
-      const photos = group.length > 1 ? group.filter((g) => g.photo) : []
-      const input = photos.length ? preparePhotos(turnText, await Promise.all(photos.map((g) => g.getMedia().catch(() => null)))) : await prepare({ text: turnText, media: await m.getMedia() })
+      // Several photos: every one, in the order he sent them. Otherwise the turn's one file, voice note, video or
+      // photo, whichever of its messages carried it, with all his words.
+      const photos = group.filter((g) => g.photo)
+      const carrier = group.find((g) => g.media)
+      const input = photos.length > 1
+        ? preparePhotos(turnText, await Promise.all(photos.map((g) => g.getMedia().catch(() => null))))
+        : await prepare({ text: turnText, media: carrier ? await carrier.getMedia() : null })
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
       if (late)
         input.text = group.length > 1

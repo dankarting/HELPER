@@ -5,15 +5,19 @@
 
 export function createBurst({ quietMs = 1500, maxMs = 6000, maxPhotos = 5, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
   let waiting = []
-  // item.photo: a photo, which may join too (several pages of one worksheet), up to maxPhotos in one turn.
-  const fits = (first, next, photos) => next.joinable && next.group === first.group && !(next.photo && photos >= maxPhotos)
+  // item.media: it carries a file, voice note or video; item.photo: that it is a photo. A turn takes his words with
+  // either photos (several pages of one worksheet, up to maxPhotos) or one other file ("[PDF]" + "תסכם לי").
+  const fits = (first, next, photos, other) =>
+    next.joinable && next.group === first.group && (!next.media || (next.photo ? !other && photos < maxPhotos : !other && !photos))
   // The items from index i that would be answered together with waiting[i].
   const run = (i) => {
-    const group = [waiting[i]]
-    let photos = waiting[i].photo ? 1 : 0
-    for (let j = i + 1; j < waiting.length && fits(waiting[i], waiting[j], photos); j++) {
+    const group = []
+    let photos = 0
+    let other = false
+    for (let j = i; j < waiting.length && (j === i || fits(waiting[i], waiting[j], photos, other)); j++) {
       group.push(waiting[j])
       if (waiting[j].photo) photos++
+      else if (waiting[j].media) other = true
     }
     return group
   }

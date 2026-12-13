@@ -147,14 +147,36 @@ const msg = (text, extra = {}) => ({ text, joinable: true, group: 0, ...extra })
 {
   const c = clock()
   const b = createBurst({ quietMs: 1500, maxMs: 6000, maxPhotos: 2, ...c })
-  const p1 = b.add(msg('', { photo: true }))
-  b.add(msg('', { photo: true }))
+  const p1 = b.add(msg('', { photo: true, media: true }))
+  b.add(msg('', { photo: true, media: true }))
   const w = b.add(msg('תפתור לי'))
-  const p3 = b.add(msg('', { photo: true }))
+  const p3 = b.add(msg('', { photo: true, media: true }))
   const g = await b.take(p1)
   ok(g.length === 3 && g[2] === w && joinTexts(g) === 'תפתור לי', 'two photos and his words: one turn')
   const g2 = await b.take(p3)
   ok(g2.length === 1 && g2[0] === p3, 'the photo past the limit starts the next turn')
+}
+
+// A file (or voice note) and his words about it are one turn; a second file, or a photo, starts the next one.
+{
+  const c = clock()
+  const b = createBurst({ quietMs: 1500, maxMs: 6000, ...c })
+  const pdf = b.add(msg('', { media: true }))
+  b.add(msg('תסכם לי'))
+  const pdf2 = b.add(msg('', { media: true }))
+  const ph = b.add(msg('', { media: true, photo: true }))
+  const g = await b.take(pdf)
+  ok(g.length === 2 && joinTexts(g) === 'תסכם לי', 'a file and what to do with it: one turn')
+  ok((await b.take(pdf2)).length === 1, 'a second file: its own turn')
+  ok((await b.take(ph))?.[0] === ph, 'a photo after a file: its own turn too')
+}
+{
+  const c = clock()
+  const b = createBurst({ quietMs: 1500, maxMs: 6000, ...c })
+  const w = b.add(msg('תקשיב לזה'))
+  const voice = b.add(msg('', { media: true }))
+  const g = await b.take(w)
+  ok(g.length === 2 && g[1] === voice, 'words, then the voice note they are about: one turn')
 }
 
 // Messages written while it was off join each other, and not the first one written after it came back.
