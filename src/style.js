@@ -144,6 +144,19 @@ const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]
 const math = (text) => text.split(/(`[^`\n]+`)/).map((part) => (part.startsWith('`') ? part : mathIn(part))).join('')
 const mathIn = (text) => text.replace(MATH, (all, a, b, c, d) => (d !== undefined && !/[\\^_=]/.test(d) && !/^[A-Za-z]$/.test(d.trim()) ? all : plainMath(a ?? b ?? c ?? d)))
 
+const TRACKING = /^(?:utm_[a-z]+|fbclid|gclid|igshid)$/i
+function cleanLink(url) {
+  const q = url.indexOf('?')
+  if (q < 0) return url
+  const hash = url.indexOf('#', q)
+  const query = url.slice(q + 1, hash < 0 ? undefined : hash)
+  // "si" is a share tag on YouTube and Spotify links only.
+  const share = /^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|spotify\.com)\//i.test(url)
+  const kept = query.split('&').filter((p) => p && !TRACKING.test(p.split('=')[0]) && !(share && p.split('=')[0] === 'si'))
+  if (kept.length === query.split('&').filter(Boolean).length) return url
+  return url.slice(0, q) + (kept.length ? `?${kept.join('&')}` : '') + (hash < 0 ? '' : url.slice(hash))
+}
+
 function whatsappFormat(text) {
   return math(tables(text))
     .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title) => `*${title.replace(/\*+/g, '')}*`)
@@ -157,6 +170,8 @@ function whatsappFormat(text) {
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, '')
     // Other bullet marks, and a bullet glued to its text, become WhatsApp's one bullet: "• item".
     .replace(/^(\s*)(?:[◦▪●▫■□➤➢►‣·]|•)\s*(?=\S)/gm, '$1• ')
+    // Tracking tails (utm_*, fbclid, gclid) only make a link long; the page is the same without them.
+    .replace(/https?:\/\/[^\s)<>]+/g, cleanLink)
     // A to-do list ("- [ ] item") shows as boxes, not brackets.
     .replace(/^(\s*)• \[ \]\s*(?=\S)/gm, '$1☐ ')
     .replace(/^(\s*)• \[[xX]\]\s*(?=\S)/gm, '$1☑ ')
