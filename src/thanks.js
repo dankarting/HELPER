@@ -3,6 +3,8 @@
 // answer to it ("רוצה שאזכיר לך?" → "👍"): that goes to the model as before.
 const THANKS = /^(?:(?:תודה|תודות|תנקס|thanks|thank you|thx|ty)(?:\s+(?:רבה|ענקית|אחי|אחלה|גבר|מלך|נשמה|יא מלך|לך|you))*|תודה תודה)[\s!.]*(?:[❤️🙏💙😊🙂👍🫶]|️)*$/iu
 const EMOJI_ONLY = /^(?:[❤️🙏💙👍🫶]|️|\s)+$/u
+// A laugh on its own ("חחחח", 😂, "lol") at something he was told: a 😂 back, as a friend reacts, not a text about it.
+const LAUGH = /^(?:(?:ח{2,}|הה(?:ה)+|(?:ha){2,}h?|lol|lmao|xd)[\s!.]*|[😂🤣😆😅]\s*)+$/iu
 
 const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join(' ') : '')
 
@@ -18,7 +20,8 @@ export function lastAskedQuestion(history = []) {
 export function thanksReaction(text, history = []) {
   const t = String(text || '').trim()
   if (!t || t.length > 40) return null
-  if (!THANKS.test(t) && !EMOJI_ONLY.test(t)) return null
+  const laugh = LAUGH.test(t)
+  if (!laugh && !THANKS.test(t) && !EMOJI_ONLY.test(t)) return null
   if (lastAskedQuestion(history)) return null
-  return '❤️'
+  return laugh ? '😂' : '❤️'
 }
