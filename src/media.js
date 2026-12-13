@@ -3,18 +3,21 @@ import { extractText, getDocumentProxy } from 'unpdf'
 import { config } from './config.js'
 import { edgeInstalled, synthesizeSpeech, ttsProvider, voiceFor } from './tts.js'
 import { MAX_WHATSAPP_SPEECH } from './whatsapp-speech.js'
+import { xlsxText, pptxText } from './office-text.js'
 
 const TEXT_FILE = /\.(txt|md|csv|json|xml|html?|css|jsx?|tsx?|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|ps1|ya?ml|ini|log)$/i
 
 const MAX_FILE_TEXT = 20000
 
-// Text of a text, PDF or Word file; null for a type that cannot be read.
+// Text of a text, PDF, Word, Excel or PowerPoint file; null for a type that cannot be read.
 async function fileText({ buffer, mime = '', name = '' }) {
   if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
     const { text } = await extractText(await getDocumentProxy(new Uint8Array(buffer)), { mergePages: true })
     return text.trim()
   }
   if (/\.docx$/i.test(name) || mime.includes('wordprocessingml')) return (await mammoth.extractRawText({ buffer })).value.trim()
+  if (/\.xlsx$/i.test(name) || mime.includes('spreadsheetml')) return xlsxText(buffer)
+  if (/\.pptx$/i.test(name) || mime.includes('presentationml')) return pptxText(buffer)
   if (mime.startsWith('text/') || TEXT_FILE.test(name)) return buffer.toString('utf8')
   return null
 }

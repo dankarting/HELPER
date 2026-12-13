@@ -111,6 +111,7 @@
     "@messagebird/sdk": "^0.107.0",
     "@whiskeysockets/baileys": "~6.7.24",
     "imapflow": "^1.0.180",
+    "jszip": "^3.10.2",
     "livekit-client": "^2.23.0",
     "livekit-server-sdk": "^2.19.2",
     "mailparser": "^3.7.2",

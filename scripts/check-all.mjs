@@ -25,6 +25,7 @@ const TESTS = [
   'src/thanks-selftest.js',
   'src/sent-notes-selftest.js',
   'src/when-text-selftest.js',
+  'src/office-text-selftest.js',
   'src/reply-context-selftest.js',
   'src/reaction-answer-selftest.js',
   'src/learning-selftest.js',
