@@ -39,6 +39,7 @@ import { getDay } from './day.js'
 import { backupTick } from './backup.js'
 import { humanError } from './style.js'
 import { isNudge, progressLine } from './nudge.js'
+import { spokenAgo } from './when-text.js'
 import { line } from './voice-lines.js'
 import { takeProactiveSlot } from './metrics.js'
 import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand } from './notice-learning.js'
@@ -457,8 +458,8 @@ const wa = await startWhatsApp(async (m) => {
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
       if (late)
         input.text = group.length > 1
-          ? `[ההודעות האלה נכתבו לפני ${Math.round(m.lateSeconds / 60)} דקות ומאז, כשהיית כבוי. אתה עונה עליהן באיחור, בתשובה אחת - אמור זאת בקצרה, ובדוק אם הן עדיין רלוונטיות.]\n${input.text}`
-          : `[ההודעה הזאת נכתבה לפני ${Math.round(m.lateSeconds / 60)} דקות, כשהיית כבוי. אתה עונה עליה באיחור - אמור זאת בקצרה, ובדוק אם היא עדיין רלוונטית.]\n${input.text}`
+          ? `[ההודעות האלה נכתבו לפני ${spokenAgo(m.lateSeconds)} ומאז, כשהיית כבוי. אתה עונה עליהן באיחור, בתשובה אחת - אמור זאת בקצרה, ובדוק אם הן עדיין רלוונטיות.]\n${input.text}`
+          : `[ההודעה הזאת נכתבה לפני ${spokenAgo(m.lateSeconds)}, כשהיית כבוי. אתה עונה עליה באיחור - אמור זאת בקצרה, ובדוק אם היא עדיין רלוונטית.]\n${input.text}`
       const wantsVoice = input.voice || state.voiceMode === 'always'
       const spokenReply = Boolean(config.whatsappSpokenReplies && wantsVoice)
       if (wantsVoice) {

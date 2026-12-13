@@ -27,3 +27,16 @@ export function lateNote(was, now = new Date(), graceMs = 5 * 60000) {
   if (isNaN(d) || n - d <= graceMs) return ''
   return ` (באיחור, הייתה אמורה להגיע ${spokenWhen(d, n)})`
 }
+
+// How long ago, as a person says it: "דקה", "12 דקות", "שעה", "שעתיים", "3 שעות", "יום". Not "180 דקות".
+export function spokenAgo(seconds) {
+  const mins = Math.max(1, Math.round(Number(seconds || 0) / 60))
+  if (mins === 1) return 'דקה'
+  if (mins < 60) return `${mins} דקות`
+  const hours = Math.round(mins / 60)
+  if (hours === 1) return 'שעה'
+  if (hours === 2) return 'שעתיים'
+  if (hours < 24) return `${hours} שעות`
+  const days = Math.round(hours / 24)
+  return days === 1 ? 'יום' : days === 2 ? 'יומיים' : `${days} ימים`
+}

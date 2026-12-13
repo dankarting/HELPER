@@ -6,7 +6,7 @@ import path from 'node:path'
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-when-'))
 process.env.HELPER_DATA_DIR = tmp
 process.env.HELPER_OFFLINE = '1'
-const { spokenWhen, lateNote } = await import('./when-text.js')
+const { spokenWhen, lateNote, spokenAgo } = await import('./when-text.js')
 
 let passed = 0
 let failed = 0
@@ -68,6 +68,14 @@ fs.rmSync(tmp, { recursive: true, force: true })
   ok(lateNote(ago(65), at).includes(clock(ago(65))) && !/:\d\d:\d\d/.test(lateNote(ago(65), at)), 'with the clock time, no seconds')
   eq(lateNote(ago(65).toISOString(), at.getTime()), lateNote(ago(65), at), 'an ISO string and a number work too')
 }
+
+// How long ago, for the late-answer note.
+eq(spokenAgo(30), 'דקה', 'under a minute is a minute')
+eq(spokenAgo(12 * 60), '12 דקות', 'minutes')
+eq(spokenAgo(60 * 60), 'שעה', 'an hour')
+eq(spokenAgo(125 * 60), 'שעתיים', 'two hours')
+eq(spokenAgo(180 * 60), '3 שעות', 'not 180 minutes')
+eq(spokenAgo(26 * 3600), 'יום', 'a day')
 
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
