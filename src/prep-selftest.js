@@ -56,10 +56,26 @@ const events = [
 let lines = await prepareDay(now, { fetchFn, events })
 ok(lines.length === 1 && lines[0].includes('15:20') && lines[0].includes('אימון קארטינג') && lines[0].includes("25 דק'"), `one line for the event with a place: ${lines[0]}`)
 ok(state.reminders.length === 1 && state.reminders[0].prep === 'a' && state.reminders[0].text.includes('15:25'), 'one reminder, marked as prep, says when to leave')
-ok(calls.every((u) => u.startsWith('https://nominatim.openstreetmap.org/') || u.startsWith('https://router.project-osrm.org/')), 'only the two public services')
+ok(calls.every((u) => /^https:\/\/(nominatim\.openstreetmap\.org|router\.project-osrm\.org|geocoding-api\.open-meteo\.com|api\.open-meteo\.com)\//.test(u)), 'only the free public map and weather services')
 ok(!calls.some((u) => u.includes('nowhere') && u.includes('osrm')), 'an unknown place gets no route')
 lines = await prepareDay(now, { fetchFn, events })
 ok(lines.length === 0 && state.reminders.length === 1, 'a second run sets nothing twice')
+ok(!state.reminders[0].text.includes('מטרייה'), 'no rain known: no umbrella')
+
+// Rain likely: the reminder to leave also says umbrella; tomorrow's evening run does not guess.
+{
+  const wet = async (url) => {
+    if (url.includes('geocoding-api.open-meteo.com')) return { ok: true, json: async () => ({ results: [{ name: 'חיפה', latitude: 32.8, longitude: 35 }] }) }
+    if (url.includes('api.open-meteo.com/v1/forecast')) return { ok: true, json: async () => ({ daily: { time: ['2026-12-14'], weather_code: [61], temperature_2m_max: [16], temperature_2m_min: [11], precipitation_probability_max: [85] } }) }
+    return fetchFn(url)
+  }
+  const keep = state.reminders
+  state.reminders = []
+  config.briefWeather = true
+  await prepareDay(now, { fetchFn: wet, events })
+  ok(state.reminders[0]?.text.includes('כדאי מטרייה'), `rainy day: ${state.reminders[0]?.text}`)
+  state.reminders = keep
+}
 
 // In the morning message.
 const text = todayText({ events: [], reminders: [], tasks: [], prepared: ['שמתי לך תזכורת ב-15:20 לצאת לאימון.'] }, now)

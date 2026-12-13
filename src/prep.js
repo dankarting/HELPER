@@ -8,6 +8,7 @@ import { state, save, newId } from './store.js'
 import { config } from './config.js'
 import { calendarOn, listEvents } from './calendar.js'
 import { inQuietHours } from './outbox.js'
+import { weatherToday } from './services.js'
 
 const MAX_EVENTS = 3
 const BUFFER_MIN = 10 // spare minutes on top of the drive
@@ -74,6 +75,13 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   if (!home && config.briefCity) home = await placeOf(config.briefCity, fetchFn).catch(() => null)
   if (!home) return []
   const lines = []
+  // Today's run only: when rain is likely, the reminder to leave also says to take an umbrella (looked up once).
+  let rainy
+  const umbrella = async () => {
+    if (day || !config.briefWeather) return ''
+    rainy ??= ((await weatherToday(state.location?.city || config.briefCity, { fetchFn }).catch(() => null))?.rain || 0) >= 70
+    return rainy ? ' יש סיכוי גבוה לגשם, כדאי מטרייה.' : ''
+  }
   for (const e of today) {
     try {
       const to = await placeOf(e.location, fetchFn)
@@ -84,7 +92,7 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const plan = leavePlan({ start, minutes, now, reminders: state.reminders, uid })
       if (!plan) continue
       const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ל${e.title}, בערך ${minutes} דק' נסיעה ברכב.`
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line })
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line })
       save()
       lines.push(line)
     } catch {}
