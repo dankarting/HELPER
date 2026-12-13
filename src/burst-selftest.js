@@ -1,5 +1,5 @@
 // node src/burst-selftest.js: messages he sends in a row are answered once, together. Offline, with a fake clock.
-import { createBurst, joinTexts } from './burst.js'
+import { createBurst, joinTexts, textsOf } from './burst.js'
 
 let passed = 0
 let failed = 0
@@ -189,6 +189,13 @@ const msg = (text, extra = {}) => ({ text, joinable: true, group: 0, ...extra })
   const g = await b.take(l1)
   ok(g.length === 2 && joinTexts(g) === 'תזכיר לי לקנות חלב\nוגם ביצים', 'the late messages: one turn')
   ok((await b.take(now))?.[0] === now, 'the message after it came back: its own turn')
+}
+
+// The same message twice in a row is one request; the same words later in the turn are kept.
+{
+  const g = [{ text: 'מה מזג האוויר מחר?' }, { text: 'מה מזג האוויר מחר? ' }, { text: 'ובחיפה' }, { text: '' }]
+  ok(joinTexts(g) === 'מה מזג האוויר מחר?\nובחיפה' && textsOf(g).length === 2, 'a double send counts once')
+  ok(textsOf([{ text: 'כן' }, { text: 'לא' }, { text: 'כן' }]).length === 3, 'not consecutive: kept')
 }
 
 console.log(`${passed} passed, ${failed} failed`)

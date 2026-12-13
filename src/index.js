@@ -65,7 +65,7 @@ import { createExecutor } from './panel-execute.js'
 import { panelContext } from './panel-scopes.js'
 import { connectInstinct, isInstinctMessage, onInstinctMessage, stopInstinctChat, recoverInstinct, flushInstinctRecovery, instinctRecoveryPending, reconcileInstinctRecovery } from './instinct.js'
 import { workReaction } from './work-reaction.js'
-import { createBurst, joinTexts } from './burst.js'
+import { createBurst, joinTexts, textsOf } from './burst.js'
 import { withReplyContext } from './reply-context.js'
 import { createAskTracker } from './reaction-answer.js'
 import { thanksReaction } from './thanks.js'
@@ -426,7 +426,7 @@ const wa = await startWhatsApp(async (m) => {
         input.text = `${turnText ? `${turnText}\n` : ''}[${carrier.quotedMedia ? 'הוא עונה על' : 'הוא שלח'} ${carrier.photo ? 'תמונה' : 'קובץ'}, אבל לא הצלחתי להוריד ${carrier.photo ? 'אותה' : 'אותו'} מוואטסאפ${/[\u0590-\u05FF]/.test(input.failed.message) ? ` (${input.failed.message})` : ''}. אמור לו את זה בקצרה, ענה על מה שכתב אם אפשר בלי הקובץ, ובקש שישלח שוב.]`
       }
       // Several messages answered together: one answer to all of them, the way a person who read them all replies.
-      const said = group.filter((g) => String(g.text || '').trim()).length
+      const said = textsOf(group).length
       if (said > 1) input.text = `[${said} הודעות ששלח ברצף, כל אחת בשורה. ענה על כולן בתשובה אחת]\n${input.text}`
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
       if (late)

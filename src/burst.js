@@ -70,4 +70,8 @@ export function createBurst({ quietMs = 1500, maxMs = 6000, maxPhotos = 5, sleep
 }
 
 // The text of a joined turn: each message on its own line, as he wrote them.
-export const joinTexts = (group) => group.map((g) => String(g.text || '').trim()).filter(Boolean).join('\n')
+// His words in a joined turn, in order. The same message sent twice in a row (a double tap, or a resend when the
+// first looked stuck) counts once, so it is not answered as two requests.
+export const textsOf = (group) =>
+  group.map((g) => String(g.text || '').trim()).filter((t, i, all) => t && t !== all[i - 1])
+export const joinTexts = (group) => textsOf(group).join('\n')
