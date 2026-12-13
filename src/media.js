@@ -90,7 +90,10 @@ export const canSpeak = () => {
 }
 
 // Providers pick the decoder by the file name, so a WAV from the TV must not be called voice.ogg.
-const fileName = (mime = '') => (mime.includes('wav') ? 'voice.wav' : mime.includes('mpeg') ? 'voice.mp3' : 'voice.ogg')
+const fileName = (mime = '') =>
+  mime.includes('wav') ? 'voice.wav' : mime.includes('mpeg') ? 'voice.mp3' : /mp4|m4a|aac/.test(mime) ? 'voice.m4a' : mime.includes('webm') ? 'voice.webm' : 'voice.ogg'
+// The type of a recording sent as a file, from its name when WhatsApp gives a generic one.
+const AUDIO_EXT = { m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', aac: 'audio/aac' }
 
 // Speech from the HELPER home screen on the TV (a short WAV), as text.
 export const transcribeAudio = (buffer, mime = 'audio/wav', { language = '', prompt = '' } = {}) => transcribe({ buffer, mime, language, prompt })
@@ -202,6 +205,10 @@ export async function prepare({ text, media }) {
   if (!media) return { text }
   // A note in front (what a swipe-reply answers, a forward; src/reply-context.js) stays in front of the media's text.
   const words = text.replace(/^\[[^\]\n]*\]\s*/, '')
+  // A recording sent as a file (a call, a lecture, a voice memo from another app) is transcribed too. It is not
+  // a spoken message, so the answer stays in writing.
+  if (media.kind === 'file' && (/^audio\//i.test(media.mime || '') || /\.(?:m4a|mp3|ogg|opus|wav|aac)$/i.test(media.name || '')))
+    return { text: `${text ? `${text}\n` : ''}[קובץ שמע "${media.name}", תמלול] ${await transcribe({ ...media, mime: /^audio\//i.test(media.mime || '') ? media.mime : AUDIO_EXT[String(media.name).split('.').pop().toLowerCase()] })}` }
   if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[הודעה קולית, תמלול] ${await transcribe(media)}`, voice: true }
   // A photo sent as a file (to keep its quality) is still a photo. A very large one is more than the model takes.
   const photoFile = media.kind === 'file' && (/^image\/(?:jpe?g|png|webp|gif)$/i.test(media.mime || '') || /\.(?:jpe?g|png|webp)$/i.test(media.name || ''))
