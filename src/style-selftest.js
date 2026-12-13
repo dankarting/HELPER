@@ -140,3 +140,10 @@ const voicePersona = personas.find((f) => f.name === 'persona.voice.md').text
 assert.ok(voicePersona.indexOf('HOMEWORK:') < voicePersona.indexOf('Bad, then good'), 'the voice check states homework before the tone examples')
 passed += 3
 console.log(`${passed} בדיקות עברו, 0 נכשלו (${CASES.length} הודעות בסט)`)
+
+// Discord and the Bird number answer a failure the same way WhatsApp does, never with the raw error.
+for (const f of ['discord.js', 'discord-commands.js', 'bird.js']) {
+  const src = fs.readFileSync(new URL(`./${f}`, import.meta.url), 'utf8')
+  assert.ok(!/משהו השתבש: \$\{e\.message\}/.test(src) && /humanError\(e\)/.test(src), `${f}: a failure reaches him in plain words`)
+}
+console.log('✔ Discord and Bird failures are in plain words')

@@ -13,6 +13,7 @@ import { state, save } from './store.js'
 import { splitMessage } from './discord-ui.js'
 import { createCommands } from './discord-commands.js'
 import { createVoice } from './discord-voice.js'
+import { humanError } from './style.js'
 export { splitMessage }
 
 const API = 'https://discord.com/api/v10'
@@ -236,7 +237,7 @@ export function createDiscord({ token, ask, askVoice = ask, design = null, voice
     try {
       reply = await ask(text)
     } catch (e) {
-      reply = `משהו השתבש: ${e.message}`
+      reply = humanError(e)
     } finally {
       clearInterval(timer)
     }

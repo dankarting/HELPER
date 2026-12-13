@@ -10,6 +10,7 @@
 //   wiping a server), first shows what will happen and waits for the owner to press a red button.
 import { EPHEMERAL, COLOR, STYLE, embed, button, rows, modal, modalValues, commandOptions, splitMessage } from './discord-ui.js'
 import { BLUEPRINTS, PRESET, PRESET_NAMES, P, TYPE, isDangerous, has, channelName, normalizeBlueprint, blueprintSummary, buildServer, snapshot, restore, healthCheck, parseDesign, readGuild, botPerms, inviteUrl, RULES_EMBED } from './discord-guild.js'
+import { humanError } from './style.js'
 
 const S = 3 // string
 const I = 4 // integer
@@ -133,7 +134,7 @@ export function createCommands({ api, botId, ownerId, ask, design, voice = null,
     try {
       text = (await ask(prompt)) || '...'
     } catch (e) {
-      text = `משהו השתבש: ${e.message}`
+      text = humanError(e)
     }
     const parts = splitMessage(text)
     const tools = rows([button('ask:more', 'המשך', STYLE.primary, '💬'), button('menu:open', 'תפריט', STYLE.secondary, '🏠'), ...(voice?.connected?.() ? [button('voice:say', 'תקריא', STYLE.secondary, '🔊')] : [])])

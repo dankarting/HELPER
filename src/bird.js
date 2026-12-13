@@ -4,6 +4,7 @@
 // has the key in .env keeps behaving exactly as before. The key is never logged or sent to the page.
 import { BirdClient, BirdAPIError } from '@messagebird/sdk'
 import { config } from './config.js'
+import { humanError } from './style.js'
 
 // Read live: the settings page writes BIRD_ENABLED into the environment without a restart.
 export const birdOptedIn = () => String(process.env.BIRD_ENABLED || '').trim() === 'true'
@@ -133,7 +134,7 @@ export async function handleBirdWebhook(raw, headers, { agent, fetchFn, wait = f
     try {
       reply = await agent(text, { voice: false, source: 'bird' })
     } catch (e) {
-      reply = `משהו השתבש: ${e.message}`
+      reply = humanError(e)
     }
     for (const part of chunks(reply)) await sendWhatsAppText({ to: sender, text: part, from }, { fetchFn })
   })().catch((e) => console.log(`[bird] ${e.message}`))
