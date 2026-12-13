@@ -20,6 +20,8 @@ ok(stepLabel('ask_gemini') === 'מתייעץ עם Gemini' && stepLabel('instinct
 ok(stepLabel('sheets_edit') === 'עובד על הקובץ' && stepLabel('read_file') === 'עובד על הקובץ', 'files')
 ok(stepLabel('lookup_read_page') === 'מחפש ברשת', 'reading a page is the web')
 ok(stepLabel('fun_dice') === '', 'an instant tool is not named')
+ok(isNudge('נתקעת?') && isNudge('למה זה לוקח כל כך הרבה זמן?') && isNudge('אתה חי?'), 'stuck and slow nudges')
+ok(!isNudge('נתקעתי עם המטלה במתמטיקה'), 'his own stuck is a message')
 ok(stepLabel('calendar_list') === 'בודק ביומן', 'calendar')
 ok(stepLabel('pc_screenshot') === 'עובד במחשב', 'pc')
 ok(stepLabel('some_unknown_tool') === '' && stepLabel(undefined) === '', 'an unknown tool is not named')
