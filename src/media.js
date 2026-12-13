@@ -158,6 +158,10 @@ export const spokenText = (text) =>
     .replace(/√/g, 'שורש ').replace(/²/g, ' בריבוע').replace(/³/g, ' בשלישית').replace(/π/g, 'פאי')
     .replace(/\s*≤\s*/g, ' קטן או שווה ל').replace(/\s*≥\s*/g, ' גדול או שווה ל').replace(/\s*≠\s*/g, ' שונה מ').replace(/\s*≈\s*/g, ' בערך ')
     .replace(/(\d)°/g, '$1 מעלות').replace(/ = /g, ' שווה ')
+    // Money and percent in words, so the voice says "50 שקל" and not the sign's name or nothing.
+    .replace(/₪\s?(\d+(?:[.,]\d+)*)/g, '$1 שקל').replace(/(\d)\s?(?:₪|ש"ח|ש״ח)/g, '$1 שקל')
+    .replace(/\$\s?(\d+(?:[.,]\d+)*)/g, '$1 דולר').replace(/€\s?(\d+(?:[.,]\d+)*)/g, '$1 יורו').replace(/(\d)\s?€/g, '$1 יורו')
+    .replace(/(\d)\s?%/g, '$1 אחוז')
     // Emoji are not read out ("פרצוף מחייך"); a person reading the message aloud skips them.
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
     .replace(/[ \t]{2,}/g, ' ')

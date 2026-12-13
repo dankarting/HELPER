@@ -249,6 +249,7 @@ try {
     const said = spokenText(long)
     assert.ok(said.length <= 1500 && said.length > 750 && said.endsWith('.'), said.slice(-40))
   })
+  check('money and percent are said in words', () => assert.equal(spokenText('עלה ₪50, אחר כך 1,200 ש"ח ו-$30, הנחה של 15%, 20€'), 'עלה 50 שקל, אחר כך 1,200 שקל ו-30 דולר, הנחה של 15 אחוז, 20 יורו'))
   check('math signs are said in words', () => assert.equal(spokenText('x² = √16 × 2, בערך 90°'), 'x בריבוע שווה שורש 16 כפול 2, בערך 90 מעלות'))
   const beforeFetch = calls.length
   const beforeEdge = edgeCalls.length
