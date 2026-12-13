@@ -246,6 +246,8 @@ const wa = await startWhatsApp(async (m) => {
   // so it is answered once, as he meant it, not answered and then answered again as an edit.
   if (m.edited && m.editOf && text && burst.editId(m.editOf, (was) => was.slice(0, was.length - withoutNotes(was).length) + text)) {
     console.log('[whatsapp] a waiting message was edited; it will be answered as corrected')
+    const entry = (state.inbox || []).find((e) => e.id === m.editOf)
+    if (entry) entry.text = inbox.clip(text)
     return
   }
 

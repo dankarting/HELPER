@@ -5,7 +5,7 @@ import { line } from './voice-lines.js'
 
 const KEEP = 50
 
-const clip = (text) => {
+export const clip = (text) => {
   const t = String(text || '').replace(/\s+/g, ' ').trim()
   return t.length > 40 ? `${t.slice(0, 40)}…` : t
 }
