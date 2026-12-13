@@ -45,5 +45,24 @@ ok(asks.answerFor('👍', 'C1')?.text === 'כן', 'a reminder that lands after t
 asks.offered('C3', 'דיברת כבר עם דני על השבוע הבא?')
 ok(asks.answerFor('👍', 'C3')?.text === 'כן', 'a follow-up question Helper sent on its own can be answered with 👍')
 
+// A 👎 on an answer that asked nothing goes to the model as a note, once; not on a notice, a question or a ❤️.
+{
+  let now = 0
+  const a = createAskTracker({ now: () => now })
+  a.asked('R1', 'הטיסה הכי זולה ב-14.3 עולה 349 ₪.')
+  ok(a.dislikedFor('❤️', 'R1') === null, 'a heart is not a miss')
+  ok(a.dislikedFor('👎', 'X') === null, 'a 👎 on another message is not about this answer')
+  const miss = a.dislikedFor('👎🏽', 'R1')
+  ok(miss && miss.reply.includes('349') && miss.text.includes('👎'), 'a 👎 on the answer reaches the model with the answer')
+  ok(a.dislikedFor('👎', 'R1') === null, 'once')
+  a.asked('R2', 'לקבוע גם למחר?')
+  ok(a.dislikedFor('👎', 'R2') === null && a.answerFor('👎', 'R2')?.text === 'לא', 'on a question a 👎 is a no, not a miss')
+  a.offered('N1', 'חדשות הבוקר: ...')
+  ok(a.dislikedFor('👎', 'N1') === null, 'a 👎 on a notice is not sent to the model')
+  a.asked('R3', 'סגור.')
+  now = 31 * 60000
+  ok(a.dislikedFor('👎', 'R3') === null, 'after half an hour it is not taken up')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

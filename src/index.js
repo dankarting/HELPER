@@ -262,9 +262,16 @@ const wa = await startWhatsApp(async (m) => {
       return
     }
     const said = pendingConfirm ? null : asks.answerFor(m.reaction, m.reactedTo)
-    if (!said) return
-    m = { ...m, reaction: undefined, text: said.text, quoted: said.question.slice(0, 300), quotedMine: true, quotable: null }
-    text = said.text
+    // A 👎 on an answer that asked nothing: it missed, and he gets a fix or one short question (src/reaction-answer.js).
+    const missed = said || pendingConfirm ? null : asks.dislikedFor(m.reaction, m.reactedTo)
+    if (missed) {
+      m = { ...m, reaction: undefined, text: missed.text, quoted: missed.reply.slice(0, 300), quotedMine: true, quotable: null }
+      text = missed.text
+    } else if (!said) return
+    else {
+      m = { ...m, reaction: undefined, text: said.text, quoted: said.question.slice(0, 300), quotedMine: true, quotable: null }
+      text = said.text
+    }
   }
   // A message of his counts toward notices he was sent. This does not touch follow-up pacing (src/proactive.js).
   noticeEngaged()
