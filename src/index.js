@@ -173,6 +173,8 @@ let pairCode = null
 let pendingConfirm = null
 // The words of that question (with how to answer it), to ask again when he writes "?" while it waits.
 let pendingQuestion = ''
+// A yes-or-no question that timed out unanswered, so a late "כן" is read as the answer it is (lateYesNote).
+let expiredQuestion = null
 let settingsPage = ''
 let queue = Promise.resolve()
 // The turn that is running for a WhatsApp message ({ ac: AbortController, done: Promise }), so "עצור" can end it.
@@ -416,7 +418,8 @@ const wa = await startWhatsApp(async (m) => {
   // Messages written while the assistant was off join each other (he gets one late answer, not one per message),
   // never the ones written after it came back.
   const late = m.lateSeconds > LATE_NOTE
-  const item = burst.add({ text: withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, media: Boolean(m.hasMedia), quotedMedia: Boolean(m.quotedMedia), getMedia: m.getMedia, joinable: (Boolean(text) || Boolean(m.hasMedia)) && !m.location })
+  const lateYes = lateYesNote(text, Date.now())
+  const item = burst.add({ text: lateYes + withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, media: Boolean(m.hasMedia), quotedMedia: Boolean(m.quotedMedia), getMedia: m.getMedia, joinable: (Boolean(text) || Boolean(m.hasMedia)) && !m.location })
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
@@ -651,10 +654,25 @@ function background(title, instruction, run) {
   return job
 }
 
+// "כן" that comes after the question timed out (CONFIRM_TIMEOUT): the action did not run, and the model would
+// otherwise not know what the yes is for. It runs again only through a new question, never on this late yes.
+function lateYesNote(text, now) {
+  const LATE_YES_WINDOW = 30 * 60000
+  const q = expiredQuestion
+  if (!q || pendingConfirm) return ''
+  expiredQuestion = null
+  const answer = String(text || '').trim().length <= 40 ? parseAnswer(text) : null
+  if (now - q.at > LATE_YES_WINDOW || (answer !== 'yes' && answer !== 'always')) return ''
+  return `[הוא ענה "${String(text).trim()}" על השאלה ששאלת: "${q.question.slice(0, 200)}". הזמן לאישור עבר לפני שענה, אז זה לא בוצע. אם זה עדיין רלוונטי, הפעל את זה שוב, והאישור יתבקש ממנו שוב.]\n`
+}
+
 function askOnce(question, media, scope) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
-      if (pendingConfirm === done) pendingConfirm = null
+      if (pendingConfirm === done) {
+        pendingConfirm = null
+        expiredQuestion = { question, at: Date.now() }
+      }
       resolve(false)
     }, CONFIRM_TIMEOUT)
     // `ok` is true/false, or the answer word from approvals.parseAnswer ('yes' / 'always'). A yes is remembered for
@@ -669,6 +687,7 @@ function askOnce(question, media, scope) {
       resolve(answer !== 'no')
     }
     pendingConfirm = done
+    expiredQuestion = null
     const text = `🔐 ${question}\n${answerHint(scope?.key)}`
     pendingQuestion = text
     const sent = media ? wa.sendMedia(state.owner.jid, { ...media, caption: text }).catch(() => wa.send(state.owner.jid, text)) : wa.send(state.owner.jid, text)
