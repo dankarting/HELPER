@@ -775,7 +775,7 @@ const BRIDGE_NOTE = {
   voice: (source) => `[שיחה קולית דרך ${source}. התשובה שלך תוקרא בקול: משפט או שניים, בלי עיצוב, בלי אימוג'י, בלי קישורים ובלי רשימות.]`,
   text: (source) => `[הודעה דרך ${source}. עיצוב רגיל של צ'אט, לא של וואטסאפ.]`,
 }
-const bridgeAsk = (text, { voice, source }) => {
+const bridgeAsk = (text, { voice, source, media }) => {
   const run = queue.then(async () => {
     // The same "עצור" that ends a WhatsApp turn ends a voice turn from the app, including a phone-agent run.
     const ac = new AbortController()
@@ -783,7 +783,9 @@ const bridgeAsk = (text, { voice, source }) => {
     const done = new Promise((r) => (finish = r))
     activeTurn = { ac, done }
     try {
-      return await runTurn(`${BRIDGE_NOTE[voice ? 'voice' : 'text'](source)}\n${text}`, { source: String(source || 'bridge').slice(0, 30), confirm, sendMedia, say, signal: ac.signal })
+      // A file from the bridge (a Discord attachment) is read the same way as one sent in WhatsApp.
+      const input = media ? await prepare({ text, media }) : { text }
+      return await runTurn(`${BRIDGE_NOTE[voice ? 'voice' : 'text'](source)}\n${input.text}`, { source: String(source || 'bridge').slice(0, 30), confirm, sendMedia, say, signal: ac.signal }, input.image)
     } catch (e) {
       if (e instanceof Aborted || ac.signal.aborted) return 'עצרתי.'
       throw e
@@ -880,7 +882,7 @@ if (panel) startPanelServer(panel, panelCfg)
 // Slash commands, server management and voice calls ride on the same bot (src/discord-commands.js).
 // A server design gets only the owner's description, never his memory or tools. DISCORD_VOICE=off turns calls off.
 startDiscord({
-  ask: (text) => bridgeAsk(text, { voice: false, source: 'discord' }),
+  ask: (text, media) => bridgeAsk(text, { voice: false, source: 'discord', media }),
   askVoice: (text) => bridgeAsk(text, { voice: true, source: 'discord-voice' }),
   design: async (description) => (await llm([{ role: 'system', content: DESIGN_PROMPT }, { role: 'user', content: description }], null, chatModel(), undefined, { max_completion_tokens: 6000 })).content || '',
   voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav', { language: process.env.DISCORD_STT_LANGUAGE ?? 'he', prompt: 'שיחה בעברית עם העוזר האישי הלפר.' }), canHear, debugWav: '/tmp/helper-last-call.wav' },

@@ -26,7 +26,12 @@ async function until(fn, what) {
 function fakeDiscord({ status401 = false } = {}) {
   const calls = []
   const sockets = []
-  const fetchImpl = async (url, opts) => {
+  const fetchImpl = async (url, opts = {}) => {
+    // An attachment on Discord's file host.
+    if (url.startsWith('https://cdn.discordapp.com/')) {
+      calls.push({ method: 'GET', route: url })
+      return { status: 200, ok: true, arrayBuffer: async () => new TextEncoder().encode('PNGDATA').buffer }
+    }
     const route = url.replace('https://discord.com/api/v10', '')
     const body = opts.body ? JSON.parse(opts.body) : null
     calls.push({ method: opts.method, route, body, auth: opts.headers.Authorization })
@@ -81,7 +86,8 @@ assert.equal(INTENTS & ((1 << 1) | (1 << 8) | (1 << 9) | (1 << 15)), 0, 'no memb
 {
   const d = fakeDiscord()
   const asked = []
-  const bot = createDiscord({ token: 'tok', ownerId: () => '42', ask: async (t) => (asked.push(t), 'תשובה מ-Helper'), fetchImpl: d.fetchImpl, WebSocketImpl: d.WebSocketImpl, log: quiet, retryBase: 5 })
+  const askedMedia = []
+  const bot = createDiscord({ token: 'tok', ownerId: () => '42', ask: async (t, media) => (asked.push(t), askedMedia.push(media), 'תשובה מ-Helper'), fetchImpl: d.fetchImpl, WebSocketImpl: d.WebSocketImpl, log: quiet, retryBase: 5 })
   await until(() => d.sockets.length === 1, 'socket')
   const ws = d.sockets[0]
   assert.equal(ws.url, 'wss://gateway.test/?v=10&encoding=json'); passed++
@@ -118,11 +124,22 @@ assert.equal(INTENTS & ((1 << 1) | (1 << 8) | (1 << 9) | (1 << 15)), 0, 'no memb
   assert.equal(asked.length, 1); passed++
   assert.equal(d.posts('dm-99').length, 0); passed++
 
-  // Attachments only: a short note, no model call.
+  // An attachment that cannot be opened (not on Discord's file host): a short note, no model call.
   ws.packet(msg('6', '42', '', { attachments: [{ id: 'a' }] }))
   await until(() => d.posts('dm-42').length === 2, 'attachment note')
-  assert.match(d.posts('dm-42')[1], /רק טקסט/); passed++
+  assert.match(d.posts('dm-42')[1], /לא הצלחתי לפתוח/); passed++
   assert.equal(asked.length, 1); passed++
+
+  // A photo from Discord's file host is downloaded and handed to Helper with the text, like in WhatsApp.
+  ws.packet(msg('6b', '42', 'מה זה?', { attachments: [{ id: 'p', url: 'https://cdn.discordapp.com/attachments/1/2/a.png', content_type: 'image/png', filename: 'a.png', size: 7 }, { id: 'q', url: 'https://cdn.discordapp.com/x.txt', content_type: 'text/plain', filename: 'x.txt', size: 3 }] }))
+  await until(() => asked.length === 2, 'photo asked')
+  assert.ok(asked[1].startsWith('[שלח 2 קבצים') && asked[1].endsWith('\nמה זה?'), `several files: the first is read and that is said: ${asked[1]}`); passed++
+  assert.deepEqual([askedMedia[1]?.kind, askedMedia[1]?.mime, askedMedia[1]?.buffer.toString()], ['image', 'image/png', 'PNGDATA']); passed++
+  // A link elsewhere is never fetched.
+  ws.packet(msg('6c', '42', 'ותראה', { attachments: [{ id: 'z', url: 'https://evil.example/a.png', content_type: 'image/png', size: 7 }] }))
+  await until(() => asked.length === 3, 'text still answered')
+  assert.ok(!d.calls.some((c) => String(c.route).includes('evil.example')) && askedMedia[2] === undefined, 'only Discord\'s file host is fetched'); passed++
+  await until(() => d.posts('dm-42').some((p) => /רק על מה שכתבת/.test(p)), 'told the file was not opened')
 
   // Outbox (send_discord tool, WhatsApp-down alert): delivered to the owner's DM and cleared.
   state.discordOutbox = [{ text: 'וואטסאפ מנותק', speak: false, at: Date.now() }]

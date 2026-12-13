@@ -210,6 +210,20 @@ export function createDiscord({ token, ask, askVoice = ask, design = null, voice
     return 'אני עוזר פרטי. כדי לוודא שזה אתה, שלחתי קוד לוואטסאפ שלך. תכתוב אותו כאן.'
   }
 
+  // An attachment of his, downloaded from Discord's own file host only. null for anything else or too big.
+  const DISCORD_CDN = /^https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\//
+  const MAX_ATTACHMENT = 15 * 1024 * 1024
+  async function attachmentOf(a) {
+    if (!a?.url || !DISCORD_CDN.test(a.url) || Number(a.size || 0) > MAX_ATTACHMENT) return null
+    const res = await fetchImpl(a.url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const buffer = Buffer.from(await res.arrayBuffer())
+    if (buffer.length > MAX_ATTACHMENT) return null
+    const mime = String(a.content_type || '').split(';')[0]
+    const kind = /^image\//.test(mime) ? 'image' : /^audio\//.test(mime) ? 'audio' : /^video\//.test(mime) ? 'video' : 'file'
+    return { kind, buffer, mime, name: String(a.filename || 'file') }
+  }
+
   async function onMessage(m) {
     if (!m?.author || m.author.bot || m.guild_id) return
     if (me && m.author.id === me.id) return
@@ -225,17 +239,22 @@ export function createDiscord({ token, ask, askVoice = ask, design = null, voice
       return
     }
     if (m.author.id !== owner) return // a private assistant: other people get no answer at all
-    if (!text) {
-      if (m.attachments?.length) await sendTo(m.channel_id, 'בדיסקורד אני קורא כרגע רק טקסט. קבצים, תמונות והודעות קוליות עדיין דרך וואטסאפ.')
-      return
+    // A photo, voice message, video or file is read the same way as in WhatsApp (media.js prepare), the first one.
+    const files = m.attachments || []
+    const media = files.length ? await attachmentOf(files[0]).catch((e) => (log(`attachment: ${e.message}`), null)) : null
+    if (files.length && !media) {
+      await sendTo(m.channel_id, text ? 'את הקובץ ששלחת לא הצלחתי לפתוח, אז עניתי רק על מה שכתבת.' : 'לא הצלחתי לפתוח את הקובץ ששלחת. אפשר לנסות שוב, או לשלוח אותו בוואטסאפ.')
+      if (!text) return
     }
+    if (!text && !media) return
+    const said = files.length > 1 && media ? `[שלח ${files.length} קבצים, וזה הראשון מהם. את השאר לא קראת]\n${text}` : text
     // "typing..." while HELPER thinks. It lasts 10 seconds, so it is renewed.
     const typing = () => rest('POST', `/channels/${m.channel_id}/typing`).catch(() => {})
     typing()
     const timer = setInterval(typing, 8000)
     let reply
     try {
-      reply = await ask(text)
+      reply = media ? await ask(said, media) : await ask(text)
     } catch (e) {
       reply = humanError(e)
     } finally {
