@@ -165,6 +165,8 @@ export const spokenText = (text) =>
     .replace(/(\d)\s?%/g, '$1 אחוז')
     // A full date (13.12.2026, 13/12/2026) is said as a person says it: "13 בדצמבר 2026".
     .replace(/(?<![\d.\/])(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])[./](\d{4})(?![\d.\/]*\d)/g, (_, d, m, y) => `${Number(d)} ב${HE_MONTHS[Number(m) - 1]} ${y}`)
+    // A time range (10:00-12:00) is said "10:00 עד 12:00".
+    .replace(/(\d{1,2}:\d{2})\s?[-–]\s?(\d{1,2}:\d{2})/g, '$1 עד $2')
     // Hebrew abbreviations a voice reads as letters.
     .replace(/(?<![א-ת])קמ["״]ש(?![א-ת])/g, 'קילומטר לשעה').replace(/(?<![א-ת])ק["״]מ(?![א-ת])/g, 'קילומטר')
     .replace(/(?<![א-ת])ק["״]ג(?![א-ת])/g, 'קילו').replace(/(?<![א-ת])וכו['׳]/g, 'וכולי')

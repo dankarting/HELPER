@@ -252,6 +252,7 @@ try {
   check('money and percent are said in words', () => assert.equal(spokenText('עלה ₪50, אחר כך 1,200 ש"ח ו-$30, הנחה של 15%, 20€'), 'עלה 50 שקל, אחר כך 1,200 שקל ו-30 דולר, הנחה של 15 אחוז, 20 יורו'))
   check('abbreviations are said in full', () => assert.equal(spokenText('12 ק"מ ב-90 קמ"ש, 3 ק"ג תפוחים וכו\''), '12 קילומטר ב-90 קילומטר לשעה, 3 קילו תפוחים וכולי'))
   check('full dates are said as words', () => assert.equal(spokenText('הטיסה ב-13.12.2026 וחזרה ב-03/01/2027, גרסה 1.2.3, 10.11.20265'), 'הטיסה ב-13 בדצמבר 2026 וחזרה ב-3 בינואר 2027, גרסה 1.2.3, 10.11.20265'))
+  check('time ranges are said with עד', () => assert.equal(spokenText('משמרת 10:00-18:30, ואז 19:00 – 21:00'), 'משמרת 10:00 עד 18:30, ואז 19:00 עד 21:00'))
   check('math signs are said in words', () => assert.equal(spokenText('x² = √16 × 2, בערך 90°'), 'x בריבוע שווה שורש 16 כפול 2, בערך 90 מעלות'))
   const beforeFetch = calls.length
   const beforeEdge = edgeCalls.length
