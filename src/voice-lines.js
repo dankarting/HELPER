@@ -7,6 +7,8 @@
 // src/voice-quality-selftest.js checks both versions: the new ones must pass the voice checks, and the old ones
 // are kept so the difference stays visible.
 
+import { spokenAgo } from './when-text.js'
+
 export const voiceLinesOld = () => String(process.env.VOICE_LINES || '').toLowerCase() === 'old'
 
 const q = (s) => `"${s}"`
@@ -61,7 +63,7 @@ export const LINES = {
   // src/index.js: WhatsApp was down and is back.
   whatsappBack: [
     (minutes) => `וואטסאפ היה מנותק כ-${minutes} דקות וחזר. הודעות שנשלחו לי בזמן הזה אולי לא הגיעו, אז שווה לשלוח שוב את מה שחשוב.`,
-    (minutes) => `וואטסאפ היה מנותק בערך ${minutes} דקות וחזר. מה ששלחת לי בזמן הזה אולי לא הגיע, אז אם זה חשוב תשלח שוב.`,
+    (minutes) => `וואטסאפ היה מנותק בערך ${spokenAgo(minutes * 60)} וחזר. מה ששלחת לי בזמן הזה אולי לא הגיע, אז אם זה חשוב תשלח שוב.`,
   ],
   // src/agent.js: the model ended a turn with no text.
   emptyTurn: [
