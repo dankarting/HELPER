@@ -46,8 +46,12 @@ export function stepLabel(name) {
   return STEPS.find(([re]) => re.test(n))?.[1] || ''
 }
 
-// turn: { started, step?: { name } }
-export function progressLine(turn, now = Date.now()) {
+// turn: { started, step?: { name } }. queued: how many of his later messages wait behind it.
+export function progressLine(turn, now = Date.now(), { queued = 0 } = {}) {
+  const line = progressOnly(turn, now)
+  return queued > 0 ? `${line} ${queued === 1 ? 'אחר כך אגיע גם להודעה ששלחת אחרי.' : 'אחר כך אגיע גם להודעות ששלחת אחרי.'}` : line
+}
+function progressOnly(turn, now) {
   const minutes = Math.floor((now - (turn?.started || now)) / 60000)
   const step = stepLabel(turn?.step?.name)
   const time = minutes >= 1 ? `כבר ${spokenAgo(minutes * 60)}` : ''

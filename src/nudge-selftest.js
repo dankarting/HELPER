@@ -23,6 +23,8 @@ ok(progressLine({ started: now - 5000, step: { name: 'web_search' } }, now) === 
 ok(progressLine({ started: now - 3 * 60000, step: { name: 'gmail_read' } }, now) === 'עוד עליו, כבר 3 דקות. עכשיו בודק במייל.', 'minutes and the step')
 ok(progressLine({ started: now - 70000 }, now) === 'עוד עליו, כבר דקה. אני כאן.', 'one minute, no known step')
 ok(progressLine({ started: now - 125 * 60000 }, now) === 'עוד עליו, כבר שעתיים. אני כאן.', 'hours, not 125 minutes')
+ok(progressLine({ started: now - 5000 }, now, { queued: 1 }) === 'רגע, עובד על זה. אחר כך אגיע גם להודעה ששלחת אחרי.', 'a message waiting behind it is mentioned')
+ok(progressLine({ started: now - 5000 }, now, { queued: 0 }) === 'רגע, עובד על זה.', 'nothing waiting: nothing added')
 ok(!/[a-z_]{4,}/.test(progressLine({ started: now - 120000, step: { name: 'zz_internal' } }, now)), 'no raw tool name reaches him')
 
 console.log(`nudge selftest: ${passed} passed`)

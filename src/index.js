@@ -395,7 +395,7 @@ const wa = await startWhatsApp(async (m) => {
   if (activeTurn && !m.hasMedia && !m.quoted && !m.forwarded && !m.location && (isNudge(text) || activeTurn.said?.includes(text))) {
     // He has heard where it stands, so the "still working" watchdog line for it would only repeat that.
     for (const e of state.inbox || []) if (activeTurn.ids?.includes(e.id)) e.alerted = true
-    return wa.send(state.owner.jid, progressLine(activeTurn))
+    return wa.send(state.owner.jid, progressLine(activeTurn, Date.now(), { queued: burst.size() }))
   }
   const epoch = stopEpoch
   // From here the message waits for the model. It is logged, and a watchdog speaks up if no answer leaves.
