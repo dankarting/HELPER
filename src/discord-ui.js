@@ -71,12 +71,14 @@ export function commandOptions(data) {
   return { group, sub, values }
 }
 
-// Discord allows 2000 characters a message. Cut on a line break, then a space, never inside a word if avoidable.
+// Discord allows 2000 characters a message (WhatsApp uses it with 3500). Cut between paragraphs, then on a line
+// break, then a space, never inside a word if avoidable.
 export function splitMessage(text, max = 1900) {
   const out = []
   let rest = String(text || '').trim()
   while (rest.length > max) {
-    let cut = rest.lastIndexOf('\n', max)
+    let cut = rest.lastIndexOf('\n\n', max)
+    if (cut < max / 2) cut = rest.lastIndexOf('\n', max)
     if (cut < max / 2) cut = rest.lastIndexOf(' ', max)
     if (cut < max / 2) cut = max
     out.push(rest.slice(0, cut).trim())

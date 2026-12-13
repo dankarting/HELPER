@@ -11,6 +11,7 @@ import { ingestGroupMetadata, syncParticipatingGroups, isSchoolworkGroup } from 
 import { readHomeworkMedia, quotedAndCaption } from './schoolwork-media.js'
 import { readContext, readEdit, readRevoke, readShared } from './reply-context.js'
 import * as inflight from './inflight.js'
+import { splitMessage } from './discord-ui.js'
 
 const CATCH_UP = 12 * 3600
 const MAX_SEEN = 500
@@ -514,8 +515,10 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
     async send(jid, text, { quote } = {}) {
       if (!ready) throw notConnected()
       let last
-      for (let i = 0; i < text.length; i += 3500)
-        last = await deliver(jid, { text: BOT_MARK + text.slice(i, i + 3500) }, i === 0 && quote?.key && quote.message ? { quoted: quote } : undefined)
+      // A long answer goes in pieces cut between paragraphs or lines, never in the middle of a word or a link.
+      const pieces = splitMessage(text, 3500)
+      for (const [i, piece] of pieces.entries())
+        last = await deliver(jid, { text: BOT_MARK + piece }, i === 0 && quote?.key && quote.message ? { quoted: quote } : undefined)
       if (last?.key?.id) lastTextId = last.key.id
       // The id WhatsApp knows the message by, for anyone who needs proof that it left.
       return last?.key?.id || null

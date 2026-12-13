@@ -79,6 +79,10 @@ const parts = splitMessage(long)
 assert.ok(parts.length > 1 && parts.every((p) => p.length <= 1900)); passed++
 assert.equal(parts.join('\n'), long); passed++
 assert.deepEqual(splitMessage(''), []); passed++
+// A long WhatsApp answer (3500 a piece) is cut between paragraphs, not mid-paragraph.
+const paras = Array.from({ length: 4 }, (_, i) => `פסקה ${i} ` + 'מילה '.repeat(260).trim()).join('\n\n')
+const pieces = splitMessage(paras, 3500)
+assert.ok(pieces.length > 1 && pieces.every((p) => p.length <= 3500 && /^פסקה \d/.test(p) && /מילה$/.test(p)), 'pieces start and end on a paragraph'); passed++
 assert.equal(INTENTS, 1 | 128 | 4096, 'servers, voice rooms and DMs; nothing privileged, no server messages'); passed++
 assert.equal(INTENTS & ((1 << 1) | (1 << 8) | (1 << 9) | (1 << 15)), 0, 'no members, presences, server messages or message content'); passed++
 
