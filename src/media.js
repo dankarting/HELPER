@@ -8,6 +8,7 @@ import { xlsxText, pptxText } from './office-text.js'
 const TEXT_FILE = /\.(txt|md|csv|json|xml|html?|css|jsx?|tsx?|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|ps1|ya?ml|ini|log)$/i
 
 const MAX_FILE_TEXT = 20000
+const MAX_PHOTO_FILE = 6 * 1024 * 1024
 
 // Text of a text, PDF, Word, Excel or PowerPoint file; null for a type that cannot be read.
 async function fileText({ buffer, mime = '', name = '' }) {
@@ -202,6 +203,12 @@ export async function prepare({ text, media }) {
   // A note in front (what a swipe-reply answers, a forward; src/reply-context.js) stays in front of the media's text.
   const words = text.replace(/^\[[^\]\n]*\]\s*/, '')
   if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[הודעה קולית, תמלול] ${await transcribe(media)}`, voice: true }
+  // A photo sent as a file (to keep its quality) is still a photo. A very large one is more than the model takes.
+  const photoFile = media.kind === 'file' && (/^image\/(?:jpe?g|png|webp|gif)$/i.test(media.mime || '') || /\.(?:jpe?g|png|webp)$/i.test(media.name || ''))
+  if (photoFile && media.buffer.length > MAX_PHOTO_FILE)
+    return { text: `${text}\n\n[הוא שלח תמונה כקובץ ("${media.name}"), גדולה מדי בשביל שתוכל להסתכל עליה. בקש שישלח אותה כתמונה רגילה.]`.trim() }
+  if (photoFile)
+    media = { ...media, kind: 'image', mime: /^image\//i.test(media.mime || '') ? media.mime : `image/${/\.png$/i.test(media.name) ? 'png' : /\.webp$/i.test(media.name) ? 'webp' : 'jpeg'}` }
   if (media.kind === 'image') return { text: words ? text : `${text}\nמה יש בתמונה?`.trim(), image: `data:${media.mime || 'image/jpeg'};base64,${media.buffer.toString('base64')}` }
   const content = await fileText(media).catch((e) => `(קריאת הקובץ נכשלה: ${e.message})`)
   if (content !== null) return { text: `${text}\n\n[קובץ מצורף: ${media.name}]\n${content.slice(0, MAX_FILE_TEXT) || '(לא נמצא טקסט בקובץ - ייתכן שהוא סרוק כתמונה)'}`.trim() }

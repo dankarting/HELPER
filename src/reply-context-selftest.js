@@ -89,6 +89,18 @@ fs.rmSync(tmp, { recursive: true, force: true })
   ok(e3.message === HEARD_NOTHING, 'silence or noise: he is asked to say it again')
 }
 
+// A photo sent as a file is looked at like a photo, not refused as an unknown file.
+{
+  const asFile = await prepare({ text: '', media: { kind: 'file', buffer: Buffer.from('x'), mime: 'image/png', name: 'IMG_1.png' } })
+  ok(asFile.image?.startsWith('data:image/png;base64,') && asFile.text === 'מה יש בתמונה?', 'a PNG sent as a document is a photo')
+  const noMime = await prepare({ text: 'מה זה', media: { kind: 'file', buffer: Buffer.from('x'), mime: 'application/octet-stream', name: 'scan.JPG' } })
+  ok(noMime.image?.startsWith('data:image/jpeg;base64,') && noMime.text === 'מה זה', 'by its name when the type is generic')
+  const huge = await prepare({ text: '', media: { kind: 'file', buffer: Buffer.alloc(7 * 1024 * 1024), mime: 'image/png', name: 'big.png' } })
+  ok(!huge.image && /כתמונה רגילה/.test(huge.text), 'a huge photo file: he is asked to send it as a normal photo')
+  const zip = await prepare({ text: '', media: { kind: 'file', buffer: Buffer.from('x'), mime: 'application/zip', name: 'a.zip' } })
+  ok(!zip.image && /אין לך אפשרות לקרוא/.test(zip.text), 'other files are unchanged')
+}
+
 // What used to be dropped in silence now reaches the model as a note.
 {
   const vid = readShared({ videoMessage: { caption: 'תראה מה קרה בקארטינג' } })
