@@ -68,6 +68,7 @@ const w = { place: 'חיפה', min: 14, max: 21, text: 'מעונן חלקית', 
 ok(weatherSentence(w) === 'בחיפה היום בין 14° ל-21°, מעונן חלקית, 60% סיכוי לגשם.', 'weather in one plain sentence')
 ok(weatherSentence({ ...w, rain: 10 }) === 'בחיפה היום בין 14° ל-21°, מעונן חלקית.', 'a low chance of rain is left out')
 ok(weatherSentence(null) === '', 'no weather, no sentence')
+ok(weatherSentence({ ...w, rain: 80 }) === 'בחיפה היום בין 14° ל-21°, מעונן חלקית, 80% סיכוי לגשם. כדאי לקחת מטרייה.', 'likely rain adds the umbrella')
 const withWeather = todayText({ events: [{ when: '09:00', title: 'פגישה' }], weather: w }, date)
 ok(withWeather.startsWith('בוקר טוב, נאור. היום') && withWeather.split('\n')[1] === weatherSentence(w), 'the weather is the line right after the greeting')
 ok(todayText({ weather: w }, date) === '', 'weather alone is not a reason to write when nothing is on')

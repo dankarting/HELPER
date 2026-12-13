@@ -62,7 +62,8 @@ export function weatherSentence(w) {
   const parts = [`ב${w.place} היום בין ${w.min}° ל-${w.max}°`]
   if (w.text) parts.push(w.text)
   if (w.rain >= 40) parts.push(`${w.rain}% סיכוי לגשם`)
-  return `${parts.join(', ')}.`
+  // A likely rain gets what a friend would add: take an umbrella.
+  return `${parts.join(', ')}.${w.rain >= 70 ? ' כדאי לקחת מטרייה.' : ''}`
 }
 
 export async function getWeather(city = 'תל אביב') {
