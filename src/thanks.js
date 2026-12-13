@@ -4,7 +4,7 @@
 const THANKS = /^(?:(?:תודה|תודות|תנקס|thanks|thank you|thx|ty)(?:\s+(?:רבה|ענקית|אחי|אחלה|גבר|מלך|נשמה|יא מלך|לך|you))*|תודה תודה)[\s!.]*(?:[❤️🙏💙😊🙂👍🫶]|️)*$/iu
 const EMOJI_ONLY = /^(?:[❤️🙏💙👍🫶]|️|\s)+$/u
 // A laugh on its own ("חחחח", 😂, "lol") at something he was told: a 😂 back, as a friend reacts, not a text about it.
-const LAUGH = /^(?:(?:ח{2,}|הה(?:ה)+|(?:ha){2,}h?|lol|lmao|xd)[\s!.]*|[😂🤣😆😅]\s*)+$/iu
+const LAUGH = /^(?:(?:ח{2,}|הה(?:ה)+|(?:ha){2,}h?|lol|lmao|xd)[\s!.]*|[😂🤣😆]\s*)+$/iu
 
 const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join(' ') : '')
 

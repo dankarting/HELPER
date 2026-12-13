@@ -376,8 +376,11 @@ const wa = await startWhatsApp(async (m) => {
   // "נו?" / "מה קורה?" while his answer is being worked on: where it stands, at once, instead of a second answer
   // after the first (src/nudge.js). A swipe-reply, a file or a forward is a message of its own and goes on.
   // The same words as the message being answered, sent again because it seemed stuck, are such a nudge too.
-  if (activeTurn && !m.hasMedia && !m.quoted && !m.forwarded && !m.location && (isNudge(text) || activeTurn.said?.includes(text)))
+  if (activeTurn && !m.hasMedia && !m.quoted && !m.forwarded && !m.location && (isNudge(text) || activeTurn.said?.includes(text))) {
+    // He has heard where it stands, so the "still working" watchdog line for it would only repeat that.
+    for (const e of state.inbox || []) if (activeTurn.ids?.includes(e.id)) e.alerted = true
     return wa.send(state.owner.jid, progressLine(activeTurn))
+  }
   const epoch = stopEpoch
   // From here the message waits for the model. It is logged, and a watchdog speaks up if no answer leaves.
   const msgId = m.key?.id
