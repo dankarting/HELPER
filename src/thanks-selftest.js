@@ -14,11 +14,11 @@ const said = (text) => [{ role: 'user', content: 'x' }, { role: 'assistant', con
 const statement = said('קבעתי לך תזכורת לשמונה.')
 const question = said('קבעתי. רוצה שאזכיר לך גם יום לפני? 🙂')
 
-for (const t of ['תודה', 'תודה רבה', 'תודה!!', 'תודה אחי', 'תודה רבה אחי ❤️', 'thanks', 'Thank you!', 'תנקס', 'תודה 🙏', '👍', '❤️', '🙏🙏'])
+for (const t of ['תודה', 'תודה רבה', 'תודה!!', 'תודה אחי', 'תודה רבה אחי ❤️', 'thanks', 'Thank you!', 'תנקס', 'תודה 🙏', '👍', '❤️', '🙏🙏', 'אחלה תודה', 'מעולה, תודה!', 'וואו תודה', 'תותח', 'יא מלך!', 'אתה גאון 🔥'])
   ok(thanksReaction(t, statement) === '❤️', `"${t}" after a statement gets a ❤️`)
 for (const t of ['תודה', '👍', 'תודה רבה'])
   ok(thanksReaction(t, question) === null, `"${t}" right after our question goes to the model`)
-for (const t of ['תודה, ותזכיר לי גם מחר', 'תודה אבל זה לא מה שביקשתי', 'סבבה', 'אחלה', 'כן', 'יאללה', 'לא תודה', 'תודה?', ''])
+for (const t of ['תודה, ותזכיר לי גם מחר', 'תודה אבל זה לא מה שביקשתי', 'סבבה', 'אחלה', 'מושלם', 'תותח אבל תשנה לשעה 11', 'אחלה, תוסיף גם את אמא', 'כן', 'יאללה', 'לא תודה', 'תודה?', ''])
   ok(thanksReaction(t, statement) === null, `"${t}" goes to the model`)
 ok(thanksReaction('תודה', []) === '❤️', 'thanks with no history gets a ❤️')
 for (const t of ['חחח', 'חחחחחח', 'חחח!', '😂', '😂😂', '🤣', 'lol', 'hahaha', 'ההה'])
