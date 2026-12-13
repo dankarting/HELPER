@@ -336,7 +336,8 @@ const wa = await startWhatsApp(async (m) => {
   // A voice note while the question waits is heard first, so a "כן" said aloud answers it instead of cancelling it.
   // Only a short one: a longer voice note is a new message, as before.
   let spoken = ''
-  if (pendingConfirm && !text && m.hasMedia && !m.photo && !m.quotedMedia && !m.forwarded && canHear()) {
+  const awaitingYes = pendingConfirm || (expiredQuestion && Date.now() - expiredQuestion.at < 30 * 60000)
+  if (awaitingYes && !text && m.hasMedia && !m.photo && !m.quotedMedia && !m.forwarded && canHear()) {
     const media = await m.getMedia().catch(() => null)
     if (media) m.getMedia = async () => media
     if (media?.kind === 'audio') spoken = (await transcribeAudio(media.buffer, media.mime || 'audio/ogg').catch(() => '')).trim()
@@ -429,7 +430,7 @@ const wa = await startWhatsApp(async (m) => {
   // Messages written while the assistant was off join each other (he gets one late answer, not one per message),
   // never the ones written after it came back.
   const late = m.lateSeconds > LATE_NOTE
-  const lateYes = lateYesNote(text, Date.now())
+  const lateYes = lateYesNote(text || spoken, Date.now())
   const item = burst.add({ text: lateYes + withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, media: Boolean(m.hasMedia), quotedMedia: Boolean(m.quotedMedia), getMedia: m.getMedia, joinable: (Boolean(text) || Boolean(m.hasMedia)) && !m.location })
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
