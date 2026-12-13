@@ -200,16 +200,33 @@ export function touch(list, now = Date.now()) {
 
 // ── candidates: facts waiting for the user's approval ────────────────────────
 
-function candidates() {
+// A guess he never confirmed goes stale: after MEMORY_CANDIDATE_DAYS (default 30) it is dropped instead of being
+// asked about a month later. off = kept until he answers.
+export function candidateDays() {
+  const v = String(process.env.MEMORY_CANDIDATE_DAYS || '30').toLowerCase()
+  if (v === 'off') return 0
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? n : 30
+}
+
+function candidates(now = Date.now()) {
   state.memoryCandidates ??= []
+  const days = candidateDays()
+  if (days) {
+    const fresh = state.memoryCandidates.filter((c) => !c.at || now - c.at < days * 86400e3)
+    if (fresh.length !== state.memoryCandidates.length) {
+      state.memoryCandidates = fresh
+      save()
+    }
+  }
   return state.memoryCandidates
 }
 
-export const pending = () => candidates()
+export const pending = (now = Date.now()) => candidates(now)
 
 export function addCandidate(fact, { category = 'other', importance = 3, now = Date.now() } = {}) {
   const f = check(fact)
-  const list = candidates()
+  const list = candidates(now)
   if (state.memory.some((m) => similarity(f, m.fact) >= SAME)) return { status: 'known' }
   if (list.some((c) => similarity(f, c.fact) >= SAME)) return { status: 'queued' }
   if (list.length >= MAX_CANDIDATES) list.shift()
@@ -243,7 +260,7 @@ const ASK_EVERY_MS = 4 * 3600e3
 
 // The memory section of the system prompt for this message.
 export function memoryBlock(query = '', { now = Date.now(), english = false } = {}) {
-  if (!state.memory.length && !pending().length) return '(ריק)'
+  if (!state.memory.length && !pending(now).length) return '(ריק)'
   const shown = retrieve(query, 14, now)
   touch(shown, now)
   // Facts that share a word with this message come first and say so, so the reply uses them instead of asking.
@@ -254,7 +271,7 @@ export function memoryBlock(query = '', { now = Date.now(), english = false } = 
   const lines = [...related.map((m) => `#${m.id} ${m.fact}${tag}`), ...shown.filter((m) => !related.includes(m)).map((m) => `#${m.id} ${m.fact}`)]
   const hidden = state.memory.length - shown.length
   if (hidden > 0) lines.push(english ? `(${hidden} more facts are stored; memory_search finds them)` : `(עוד ${hidden} עובדות שמורות; memory_search מחפש בהן)`)
-  const waiting = pending()
+  const waiting = pending(now)
   if (waiting.length && now - (state.memoryAskedAt || 0) > ASK_EVERY_MS) {
     lines.push(
       english

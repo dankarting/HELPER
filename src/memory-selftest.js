@@ -130,6 +130,22 @@ ok(!mem.memoryBlock('היי', { now: t0 + 3600e3 }).includes('ממתינות ל�
 ok(mem.memoryBlock('היי', { now: t0 + 5 * 3600e3 }).includes('ממתינות לאישור'), 'and again after four hours')
 mem.rejectCandidates()
 
+// ── a guess he never confirmed goes stale after 30 days ──────────────────────
+{
+  const day = 86400e3
+  const old = mem.addCandidate('אוהב ריצה בבוקר', { category: 'routine', now: t0 - 40 * day })
+  mem.addCandidate('לומד גיטרה', { category: 'goal', now: t0 - 2 * day })
+  ok(old.status === 'proposed', 'an old candidate was queued')
+  ok(mem.pending(t0).length === 1 && mem.pending(t0)[0].fact.includes('גיטרה'), 'after 30 days it is dropped, a fresh one stays')
+  ok(!mem.memoryBlock('היי', { now: t0 + 5 * 3600e3 }).includes('ריצה'), 'the prompt no longer asks about it')
+  mem.rejectCandidates()
+  process.env.MEMORY_CANDIDATE_DAYS = 'off'
+  mem.addCandidate('אוהב ריצה בבוקר', { category: 'routine', now: t0 - 40 * day })
+  ok(mem.pending(t0).length === 1, 'MEMORY_CANDIDATE_DAYS=off: kept until he answers')
+  delete process.env.MEMORY_CANDIDATE_DAYS
+  mem.rejectCandidates()
+}
+
 // ── learning from messages ───────────────────────────────────────────────────
 ok(!worthLearningFrom('מה השעה'), 'a short question is not worth learning from')
 ok(!worthLearningFrom('/new'), 'a command is not')
