@@ -12,6 +12,8 @@ export const FIXES = [
   [/no app named|לא מצאתי אפליקציה|אין בטלוויזיה אפליקציה/i, 'שם האפליקציה לא זוהה. אפשר לכתוב את השם באנגלית כמו שהוא מופיע בטלפון/טלוויזיה.'],
   [/home browser|הדפדפן הביתי|google_home.*not running|Google Home.*sign/i, 'החלון של Google Home במחשב/בשרת סגור או לא מחובר. להיכנס פעם אחת דרך /desktop/ באתר ההגדרות.'],
   [/webtop|smartschool|cloudfront|403.*webtop/i, 'Webtop חוסם את השרת. היציאה עוברת דרך הטלפון ב-Tailscale, אז Tailscale בטלפון צריך להיות דלוק (בלי חיסכון סוללה).'],
+  [/LLM HTTP 40[23]\b.*(?:key limit|limit exceeded|spend(?:ing)? limit)/i, 'המפתח של מודל ה-AI הגיע למגבלת ההוצאה שהוגדרה לו. להעלות את המגבלה או להוסיף קרדיט אצל הספק (ב-OpenRouter: דף Keys).'],
+  [/LLM HTTP 402|more credits|out of credits/i, 'נגמר הקרדיט אצל ספק המודל. להוסיף קרדיט אצל הספק (ב-OpenRouter: דף Credits), או /model עם שם של מודל חינמי.'],
   [/LLM HTTP 40[13]|invalid api key|unauthorized.*(openrouter|anthropic|openai)/i, 'המפתח של מודל ה-AI לא עובד. לעדכן באתר ההגדרות → מודל AI.'],
   [/LLM HTTP 429|rate.?limit|quota|insufficient.?(credit|balance)/i, 'נגמרה המכסה או הקרדיט של המודל. לבדוק את החשבון אצל הספק, או /model לעבור למודל אחר.'],
   [/pc.?bridge|גשר.*מנותק|home PC is disconnected|המחשב (לא מחובר|מנותק)/i, 'המחשב בבית לא מחובר לשרת. להדליק את המחשב (או /wake) ולוודא ש-HELPER רץ בו.'],

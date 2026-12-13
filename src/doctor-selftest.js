@@ -18,6 +18,8 @@ ok(/Google/.test(d.fixFor('invalid_grant: Token has been expired or revoked.')),
 ok(/חבר טלפון/.test(d.fixFor('connect ECONNREFUSED 127.0.0.1:5555')), 'phone 5555 refused -> reconnect phone')
 ok(/באנגלית/.test(d.fixFor('no app named YouTube Music')), 'unknown app name -> English name')
 ok(/desktop/.test(d.fixFor('home browser is not running')), 'Google Home browser -> /desktop/')
+ok(/מגבלת ההוצאה/.test(d.fixFor('LLM HTTP 403: Key limit exceeded (total limit)')), 'key spending limit -> raise the limit, not a new key')
+ok(/נגמר הקרדיט/.test(d.fixFor('LLM HTTP 402: This request requires more credits')), 'no credit -> add credit')
 ok(d.fixFor('something new') === '', 'unknown error: no made-up fix')
 
 // Parsing: the whole message only

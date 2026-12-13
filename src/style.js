@@ -146,6 +146,12 @@ export function polish(reply) {
 export function humanError(e) {
   const msg = String(e?.message || e || '')
   if (/LLM HTTP (?:5\d\d|429)/.test(msg)) return line('errBusy')
+  // Out of money is not a broken key: he set a spending limit on the key, or the credit ran out. Saying "the key
+  // does not work" sent him to replace a key that was fine.
+  if (/LLM HTTP 40[23]\b.*(?:key limit|limit exceeded|spend(?:ing)? limit)/i.test(msg))
+    return 'המפתח של מודל ה-AI הגיע למגבלת ההוצאה שהוגדרה לו, ולכן כרגע אין לי איך לענות. אפשר להעלות את המגבלה או להוסיף קרדיט אצל הספק (ב-OpenRouter זה בדף Keys).'
+  if (/LLM HTTP 402|LLM HTTP 4\d\d\b.*(?:insufficient.?(?:credit|balance|funds)|more credits|out of credits)/i.test(msg))
+    return 'נגמר הקרדיט אצל ספק מודל ה-AI, ולכן כרגע אין לי איך לענות. אפשר להוסיף קרדיט אצל הספק (ב-OpenRouter זה בדף Credits).'
   if (/LLM HTTP 40[13]/.test(msg)) return 'המפתח של מודל ה-AI לא עובד (פג או שגוי). אפשר לעדכן אותו באתר ההגדרות, בכרטיס "מודל AI".'
   if (/HTTP \d{3}|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|aborted due to timeout|TimeoutError/i.test(msg))
     return line('errService')

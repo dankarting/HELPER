@@ -100,6 +100,9 @@ passed++
 for (const [err, want] of [
   [new Error('LLM HTTP 503: upstream'), /עמוס/],
   [new Error('LLM HTTP 401: bad key'), /המפתח/],
+  [new Error('LLM HTTP 403: {"error":{"message":"Key limit exceeded (total limit)","code":403}}'), /מגבלת ההוצאה/],
+  [new Error('LLM HTTP 402: {"error":{"message":"This request requires more credits"}}'), /נגמר הקרדיט/],
+  [new Error('LLM HTTP 403: forbidden'), /המפתח של מודל ה-AI לא עובד/],
   [new Error('fetch failed'), /שירות חיצוני/],
   [new Error('Google HTTP 500: x'), /שירות חיצוני/],
   [new Error('החשבון לא מחובר'), /^החשבון לא מחובר$/],
