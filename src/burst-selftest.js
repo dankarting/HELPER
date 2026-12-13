@@ -157,5 +157,17 @@ const msg = (text, extra = {}) => ({ text, joinable: true, group: 0, ...extra })
   ok(g2.length === 1 && g2[0] === p3, 'the photo past the limit starts the next turn')
 }
 
+// Messages written while it was off join each other, and not the first one written after it came back.
+{
+  const c = clock()
+  const b = createBurst({ quietMs: 1500, maxMs: 6000, ...c })
+  const l1 = b.add(msg('תזכיר לי לקנות חלב', { group: '0:late' }))
+  b.add(msg('וגם ביצים', { group: '0:late' }))
+  const now = b.add(msg('אתה פה?', { group: 0 }))
+  const g = await b.take(l1)
+  ok(g.length === 2 && joinTexts(g) === 'תזכיר לי לקנות חלב\nוגם ביצים', 'the late messages: one turn')
+  ok((await b.take(now))?.[0] === now, 'the message after it came back: its own turn')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

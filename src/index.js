@@ -374,7 +374,7 @@ const wa = await startWhatsApp(async (m) => {
   save()
   m.receipt?.()
   // Messages he writes in a row are answered once, together (src/burst.js), and so are photos sent in a row (pages
-  // of one worksheet), up to 5. Voice notes, files and late messages are answered alone. The other messages of a
+  // of one worksheet), up to 5. Voice notes and files are answered alone. The other messages of a
   // joined turn are settled when it starts.
   let joined = []
   const settle = (how) => {
@@ -383,7 +383,10 @@ const wa = await startWhatsApp(async (m) => {
   }
   // What a swipe-reply answers, or that it was forwarded, goes in front as a note (src/reply-context.js).
   const photo = Boolean(m.photo && m.hasMedia)
-  const item = burst.add({ text: withReplyContext(text, m), msgId, group: epoch, photo, getMedia: m.getMedia, joinable: (photo || (Boolean(text) && !m.hasMedia)) && !m.location && !(m.lateSeconds > LATE_NOTE) })
+  // Messages written while the assistant was off join each other (he gets one late answer, not one per message),
+  // never the ones written after it came back.
+  const late = m.lateSeconds > LATE_NOTE
+  const item = burst.add({ text: withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, getMedia: m.getMedia, joinable: (photo || (Boolean(text) && !m.hasMedia)) && !m.location })
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
@@ -410,7 +413,10 @@ const wa = await startWhatsApp(async (m) => {
       const photos = group.length > 1 ? group.filter((g) => g.photo) : []
       const input = photos.length ? preparePhotos(turnText, await Promise.all(photos.map((g) => g.getMedia().catch(() => null)))) : await prepare({ text: turnText, media: await m.getMedia() })
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
-      if (m.lateSeconds > LATE_NOTE) input.text = `[ההודעה הזאת נכתבה לפני ${Math.round(m.lateSeconds / 60)} דקות, כשהיית כבוי. אתה עונה עליה באיחור - אמור זאת בקצרה, ובדוק אם היא עדיין רלוונטית.]\n${input.text}`
+      if (late)
+        input.text = group.length > 1
+          ? `[ההודעות האלה נכתבו לפני ${Math.round(m.lateSeconds / 60)} דקות ומאז, כשהיית כבוי. אתה עונה עליהן באיחור, בתשובה אחת - אמור זאת בקצרה, ובדוק אם הן עדיין רלוונטיות.]\n${input.text}`
+          : `[ההודעה הזאת נכתבה לפני ${Math.round(m.lateSeconds / 60)} דקות, כשהיית כבוי. אתה עונה עליה באיחור - אמור זאת בקצרה, ובדוק אם היא עדיין רלוונטית.]\n${input.text}`
       const wantsVoice = input.voice || state.voiceMode === 'always'
       const spokenReply = Boolean(config.whatsappSpokenReplies && wantsVoice)
       if (wantsVoice) {
