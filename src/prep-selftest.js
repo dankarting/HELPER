@@ -73,4 +73,11 @@ state.reminders = []
 ok((await prepareDay(now, { fetchFn: async () => assert.fail('no call when off'), events })).length === 0 && state.reminders.length === 0, 'off: no lookups, no reminders')
 config.prep = true
 
+// The check-in may do the safe step first and say so; ANTICIPATE=off takes that out.
+const { checkInPrompt } = await import('./scheduler.js')
+ok(checkInPrompt().includes('כבר שמתי לך תזכורת') && checkInPrompt().includes('SKIP'), 'a check-in may do a safe step and still SKIP when there is nothing')
+config.anticipate = false
+ok(!checkInPrompt().includes('כבר שמתי') && checkInPrompt().includes('SKIP'), 'ANTICIPATE=off: the check-in as before')
+config.anticipate = true
+
 console.log(`OK: ${n} prep checks passed`)

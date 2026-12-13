@@ -377,6 +377,11 @@ const CHECK_IN = `יוזמה עצמית: המשתמש ביקש שתפנה אלי
 אסור: "היי מה קורה" ריק, לחזור על משהו שכבר אמרת היום, להמציא עובדות, או להציע פיצ'רים.
 אם באמת אין שום דבר ששווה הודעה, החזר SKIP.`
 
+// ANTICIPATE (on by default): the best check-in already did something for him. Off: the check-in as before.
+const CHECK_IN_AHEAD = `
+הכי טוב: הודעה שבה כבר עשית משהו בשבילו. אם משהו שמתקרב צריך צעד בטוח שהוא רק שלו וקל לבטל (לבדוק משהו שהוא יצטרך, תזכורת בשבילו, טיוטה שלא נשלחת), עשה אותו קודם וספר בשורה: "כבר שמתי לך תזכורת..., חשבתי שתרצה". שום דבר שמגיע לאדם אחר, משלם, מזמין, מוחק או משנה הגדרות: את אלה רק מציעים.`
+export const checkInPrompt = () => CHECK_IN + (config.anticipate ? CHECK_IN_AHEAD : '')
+
 // The assistant starts a conversation on its own a few times a day, outside quiet hours.
 // The model may still decline with SKIP: an empty hello is worse than silence.
 
@@ -423,7 +428,7 @@ async function checkIn(notify, runTask) {
   if (!mayReachOut()) return
   s.lastAt = Date.now()
   save()
-  const reply = await runTask(CHECK_IN + checkInContext())
+  const reply = await runTask(checkInPrompt() + checkInContext())
   if (!reply) return
   s.count++
   markReachedOut()
