@@ -22,6 +22,7 @@ ok(progressLine({ started: now - 5000 }, now) === 'רגע, עובד על זה.',
 ok(progressLine({ started: now - 5000, step: { name: 'web_search' } }, now) === 'רגע, מחפש ברשת.', 'just started, searching')
 ok(progressLine({ started: now - 3 * 60000, step: { name: 'gmail_read' } }, now) === 'עוד עליו, כבר 3 דקות. עכשיו בודק במייל.', 'minutes and the step')
 ok(progressLine({ started: now - 70000 }, now) === 'עוד עליו, כבר דקה. אני כאן.', 'one minute, no known step')
+ok(progressLine({ started: now - 125 * 60000 }, now) === 'עוד עליו, כבר שעתיים. אני כאן.', 'hours, not 125 minutes')
 ok(!/[a-z_]{4,}/.test(progressLine({ started: now - 120000, step: { name: 'zz_internal' } }, now)), 'no raw tool name reaches him')
 
 console.log(`nudge selftest: ${passed} passed`)

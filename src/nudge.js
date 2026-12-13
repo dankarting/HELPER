@@ -3,6 +3,8 @@
 // of its own, after the fact. Now it is answered at once, with no model: how long it has been and what is being
 // done right now, from the tool the turn last called.
 
+import { spokenAgo } from './when-text.js'
+
 // Only short messages, matched whole, so "מה קורה עם הטיסה של מחר?" still goes to the model.
 const NUDGES = new Set([
   'נו', 'נוו', 'נווו', 'נו נו', 'נו כבר', '?', 'מה קורה', 'מה קורה עם זה', 'מה המצב', 'מה המצב עם זה',
@@ -48,7 +50,7 @@ export function stepLabel(name) {
 export function progressLine(turn, now = Date.now()) {
   const minutes = Math.floor((now - (turn?.started || now)) / 60000)
   const step = stepLabel(turn?.step?.name)
-  const time = minutes >= 1 ? (minutes === 1 ? 'כבר דקה' : `כבר ${minutes} דקות`) : ''
+  const time = minutes >= 1 ? `כבר ${spokenAgo(minutes * 60)}` : ''
   if (step && time) return `עוד עליו, ${time}. עכשיו ${step}.`
   if (step) return `רגע, ${step}.`
   if (time) return `עוד עליו, ${time}. אני כאן.`
