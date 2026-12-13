@@ -252,7 +252,7 @@ const wa = await startWhatsApp(async (m) => {
     }
     const said = pendingConfirm ? null : asks.answerFor(m.reaction, m.reactedTo)
     if (!said) return
-    m = { ...m, reaction: undefined, text: said.text, quoted: said.question.slice(0, 300), quotedMine: true }
+    m = { ...m, reaction: undefined, text: said.text, quoted: said.question.slice(0, 300), quotedMine: true, quotable: null }
     text = said.text
   }
   // A message of his counts toward notices he was sent. This does not touch follow-up pacing (src/proactive.js).
