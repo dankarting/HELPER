@@ -77,6 +77,11 @@ function guardPass(text, { first, last }) {
     .replace(/(?<![א-ת])אני (?:מצטער|מצטערת|מתנצל|מתנצלת),? אך(?![א-ת])/gu, 'סליחה, אבל')
     .replace(/(?<![א-ת])במידה ו(?=[א-ת])/gu, 'אם ')
     .replace(/(?<![א-ת])על מנת (?=[לש][א-ת])/gu, 'כדי ')
+    // "אינני יכול" / "המחיר הינו": the formal forms; mid-sentence only for הינו/הינם, since "הינו" opening a sentence
+    // can mean "here he is".
+    .replace(/(?<![א-ת])(?:אינני|איני)(?= [א-ת])/gu, 'אני לא')
+    .replace(/(?<=[א-ת0-9\)] )הינו(?![א-ת])/gu, 'הוא')
+    .replace(/(?<=[א-ת0-9\)] )הינם(?![א-ת])/gu, 'הם')
   if (first) {
     out = out.replace(EXTRA_OPENER, '')
     const cut = out.replace(REPEAT_BACK, '')
