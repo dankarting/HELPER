@@ -105,7 +105,10 @@ config.prepEvening = '21:00'
 // The check-in may do the safe step first and say so; ANTICIPATE=off takes that out.
 const { checkInPrompt } = await import('./scheduler.js')
 ok(checkInPrompt().includes('כבר שמתי לך תזכורת') && checkInPrompt().includes('SKIP'), 'a check-in may do a safe step and still SKIP when there is nothing')
+const { proactiveRules } = await import('./proactive.js')
+ok(proactiveRules(false).includes('לעבוד לפניו') && proactiveRules(true).includes('Work ahead of him'), 'the standing initiative rules say: do the safe step first')
 config.anticipate = false
+ok(!proactiveRules(false).includes('לעבוד לפניו') && proactiveRules(false).includes('עשה ותגיד, במקום לשאול'), 'ANTICIPATE=off: the old rule (4)')
 ok(!checkInPrompt().includes('כבר שמתי') && checkInPrompt().includes('SKIP'), 'ANTICIPATE=off: the check-in as before')
 config.anticipate = true
 
