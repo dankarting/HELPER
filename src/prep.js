@@ -71,15 +71,19 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   const today = events.filter((e) => e.location && new Date(e.start).getTime() > Math.max(from, now.getTime()) && new Date(e.start).getTime() <= end).slice(0, MAX_EVENTS)
   if (!today.length) return []
   // From where he is: his last shared location, else his city.
-  let home = state.location?.lat != null ? { lat: state.location.lat, lng: state.location.lng } : null
+  // A location older than PREP_FRESH_HOURS gives way to his city; with no city, the last location is still used.
+  const loc = state.location?.lat != null ? state.location : null
+  const stale = !!(loc && config.prepFreshHours && loc.at && now.getTime() - loc.at > config.prepFreshHours * 3600_000)
+  let home = loc && !(stale && config.briefCity) ? { lat: loc.lat, lng: loc.lng } : null
   if (!home && config.briefCity) home = await placeOf(config.briefCity, fetchFn).catch(() => null)
+  if (!home && loc) home = { lat: loc.lat, lng: loc.lng }
   if (!home) return []
   const lines = []
   // Today's run only: when rain is likely, the reminder to leave also says to take an umbrella (looked up once).
   let rainy
   const umbrella = async () => {
     if (day || !config.briefWeather) return ''
-    rainy ??= ((await weatherToday(state.location?.city || config.briefCity, { fetchFn }).catch(() => null))?.rain || 0) >= 70
+    rainy ??= ((await weatherToday((!stale && state.location?.city) || config.briefCity || state.location?.city, { fetchFn }).catch(() => null))?.rain || 0) >= 70
     return rainy ? ' יש סיכוי גבוה לגשם, כדאי מטרייה.' : ''
   }
   for (const e of today) {

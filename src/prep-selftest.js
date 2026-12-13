@@ -104,6 +104,32 @@ state.prepEvening = ''
 ok((await eveningPrep(at(21, 30), { fetchFn: async () => assert.fail('off'), events: tomorrow })).length === 0, 'PREP_EVENING=off: no evening run')
 config.prepEvening = '21:00'
 
+// A shared location from long ago gives way to his city (PREP_FRESH_HOURS).
+{
+  const keep = { loc: state.location, rem: state.reminders, city: config.briefCity }
+  const seen = []
+  const spy = async (url) => { seen.push(url); return fetchFn(url) }
+  state.reminders = []
+  config.briefCity = 'חיפה'
+  state.location = { lat: 32.08, lng: 34.78, city: 'תל אביב', at: now.getTime() - 30 * 3600_000 }
+  await prepareDay(now, { fetchFn: spy, events: [events[0]] })
+  ok(seen.some((u) => u.includes('/driving/35,32.8;')) && !seen.some((u) => u.includes('34.78,32.08')), `a day-old location: the drive starts from his city: ${seen.filter((u) => u.includes('osrm'))}`)
+  seen.length = 0
+  state.reminders = []
+  state.location = { lat: 32.08, lng: 34.78, city: 'תל אביב', at: now.getTime() - 2 * 3600_000 }
+  await prepareDay(now, { fetchFn: spy, events: [events[0]] })
+  ok(seen.some((u) => u.includes('34.78,32.08')), 'a fresh location: the drive starts from there')
+  seen.length = 0
+  state.reminders = []
+  config.briefCity = ''
+  state.location = { lat: 32.08, lng: 34.78, at: now.getTime() - 30 * 3600_000 }
+  await prepareDay(now, { fetchFn: spy, events: [events[0]] })
+  ok(seen.some((u) => u.includes('34.78,32.08')), 'old location and no city: the old location is still better than nothing')
+  state.location = keep.loc
+  state.reminders = keep.rem
+  config.briefCity = keep.city
+}
+
 // A leave reminder that could only ring after its event began is dropped, not sent late (PREP_SKIP_LATE).
 {
   const { _test } = await import('./scheduler.js')
