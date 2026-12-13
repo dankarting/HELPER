@@ -244,6 +244,11 @@ function dropHome(ws) {
   console.log('[pc-bridge] הגשר הביתי התנתק')
 }
 
+// A call that reached the PC but never answered may still have run there (Naor, 13 Dec 2026: check whether it
+// already happened before trying again). So the model is told to look first, not to retry.
+export const PC_NO_ANSWER =
+  'הפקודה נשלחה למחשב אבל לא חזרה תשובה בזמן, אז ייתכן שהיא כבר רצה. אל תריץ אותה שוב מיד: בדוק קודם את המצב (צילום מסך, רשימת תהליכים, הקובץ). אם אי אפשר לבדוק, תגיד שהפעולה לא אומתה.'
+
 export function remoteCall(name, args = [], opts = {}) {
   // notSent: refused before anything left for the PC, so nothing can have run there. Device actions rely on it.
   if (!bridgeConnected()) return Promise.reject(Object.assign(offlineError(), { notSent: true }))
@@ -253,7 +258,8 @@ export function remoteCall(name, args = [], opts = {}) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id)
-      reject(new Error('הגשר הביתי מחובר, אבל הפעולה לא הסתיימה בזמן. נסה שוב.'))
+      // Sent, but no answer: it may have run. Never 'try again' blindly (src/near-miss.js).
+      reject(Object.assign(new Error(PC_NO_ANSWER), { uncertain: true }))
     }, timeoutMs)
     pending.set(id, {
       timer,

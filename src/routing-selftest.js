@@ -171,6 +171,7 @@ for (const text of ['מה נשמע?', 'תודה אחי', 'סבבה', 'מה דע�
   // The confusing case: a sheet with opening hours and no shift of his must give "no shift found", not hours.
   ok(/opening-hours row/.test(fin) && /לא מצאתי שיבוץ/.test(fin) && /never fill the gap/.test(fin), 'opening hours are not his shift')
   ok(/לא ידוע אם השעות חופפות/.test(fin) && /one precise question/.test(fin), 'partial data said exactly, one precise question')
+  ok(/Look before you ask/.test(fin) && /already happened before retrying/.test(fin) && /"תכין" means draft, not send/.test(fin), 'near misses: look first, check before retrying, prepare is not send')
   config.finishRules = false
   ok(!/### 3\.1/.test(persona(new Set(), false)) && /## 3\. Honesty/.test(persona(new Set(), false)), 'FINISH_RULES=off takes only them out')
   config.llm.light = true

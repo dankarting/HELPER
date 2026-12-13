@@ -29,6 +29,7 @@ import { memoryTools } from './memory-tools.js'
 import { entityTools } from './entities.js'
 import { skillTools, builderTools } from './learning-tools.js'
 import { ruleTools } from './self-learn.js'
+import { noteSend, repeatWarning, UNVERIFIED_SEND } from './near-miss.js'
 import { auditTools } from './audit.js'
 import { askGemini, geminiApiEnabled } from './gemini-api.js'
 import { runSpark, geminiEnabled } from './gemini.js'
@@ -264,9 +265,17 @@ export const tools = [
       const found = await ctx.findContact(to)
       if (found.error) return found.error
       if (found.matches) return `כמה אנשי קשר מתאימים: ${found.matches.join(', ')}. שאל את המשתמש למי מהם.`
-      const ok = await ctx.confirm(`לשלוח בשמך ל-*${found.name}* (${found.number}):\n\n${text}`)
+      const repeat = repeatWarning(found.jid, text)
+      const ok = await ctx.confirm(`לשלוח בשמך ל-*${found.name}* (${found.number}):\n\n${text}${repeat ? `\n\n${repeat}` : ''}`)
       if (!ok) return 'המשתמש לא אישר, לא נשלח כלום'
-      await ctx.sendAs(found.jid, text)
+      // A send that threw may still have gone out: it is never retried blindly (src/near-miss.js).
+      try {
+        await ctx.sendAs(found.jid, text)
+      } catch {
+        noteSend(found.jid, text, 'unverified')
+        return UNVERIFIED_SEND(found.name)
+      }
+      noteSend(found.jid, text, 'sent')
       return `נשלח ל-${found.name}`
     },
   },
