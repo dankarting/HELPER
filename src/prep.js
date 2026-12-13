@@ -119,3 +119,17 @@ export async function eveningPrep(now = new Date(), deps = {}) {
   save()
   return prepareDay(now, deps, 1)
 }
+
+// The daytime look: every 3 hours between 08:00 and 20:00, today's events again, so a meeting added after the morning
+// run, or a day with the morning message off, still gets its reminder to leave. Same rules as the morning run: one
+// reminder per event, none in quiet hours, nothing sent now. PREP_DAY=off turns it off.
+const DAY_EVERY = 3 * 3600_000
+export async function dayPrep(now = new Date(), deps = {}) {
+  if (!prepOn() || !config.prepDay) return []
+  const h = now.getHours()
+  if (h < 8 || h >= 20) return []
+  if (state.prepDayAt && now.getTime() - state.prepDayAt < DAY_EVERY && now.getTime() >= state.prepDayAt) return []
+  state.prepDayAt = now.getTime()
+  save()
+  return prepareDay(now, deps, 0)
+}

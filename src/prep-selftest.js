@@ -10,7 +10,7 @@ fs.writeFileSync(path.join(dir, '.env'), '')
 Object.assign(process.env, { HELPER_DATA_DIR: dir, HELPER_ENV_FILE: path.join(dir, '.env'), HELPER_OFFLINE: '1', QUIET_HOURS: '23:00-07:00' })
 delete process.env.PREP
 
-const { leavePlan, prepareDay, placeOf, preparedFor, eveningPrep } = await import('./prep.js')
+const { leavePlan, prepareDay, placeOf, preparedFor, eveningPrep, dayPrep } = await import('./prep.js')
 const { state } = await import('./store.js')
 const { config } = await import('./config.js')
 const { todayText } = await import('./monitoring/delivery.js')
@@ -102,6 +102,23 @@ config.prepEvening = ''
 state.prepEvening = ''
 ok((await eveningPrep(at(21, 30), { fetchFn: async () => assert.fail('off'), events: tomorrow })).length === 0, 'PREP_EVENING=off: no evening run')
 config.prepEvening = '21:00'
+
+// The daytime look (dayPrep): an event added after the morning run still gets its reminder.
+state.reminders = []
+state.prepDayAt = undefined
+const added = [{ uid: 'd', start: at(17), title: 'פגישה עם יואב', location: 'חיפה' }]
+ok((await dayPrep(at(7, 0), { fetchFn: async () => assert.fail('before 08:00'), events: added })).length === 0 && state.prepDayAt === undefined, 'before 08:00: no daytime look')
+lines = await dayPrep(at(12, 0), { fetchFn, events: added })
+ok(lines.length === 1 && state.reminders.length === 1 && state.reminders[0].prep === 'd', `an event added at noon gets a reminder: ${lines[0]}`)
+ok((await dayPrep(at(13, 0), { fetchFn: async () => assert.fail('every 3 hours'), events: added })).length === 0, 'one look every 3 hours')
+lines = await dayPrep(at(15, 5), { fetchFn, events: added })
+ok(lines.length === 0 && state.reminders.length === 1, 'three hours later: looks again, sets nothing twice')
+ok((await dayPrep(at(20, 30), { fetchFn: async () => assert.fail('after 20:00'), events: added })).length === 0, 'after 20:00: no daytime look')
+config.prepDay = false
+state.prepDayAt = undefined
+ok((await dayPrep(at(12, 0), { fetchFn: async () => assert.fail('off'), events: added })).length === 0 && state.prepDayAt === undefined, 'PREP_DAY=off: no daytime look')
+config.prepDay = true
+state.reminders = []
 
 // Birthdays in the morning message (src/entities.js occasionLines).
 {
