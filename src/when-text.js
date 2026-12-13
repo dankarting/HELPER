@@ -20,3 +20,10 @@ export function spokenWhen(at, now = new Date()) {
   const year = d.getFullYear() === n.getFullYear() ? '' : `.${d.getFullYear()}`
   return `ב-${d.getDate()}.${d.getMonth() + 1}${year} ב-${clock(d)}`
 }
+
+// A reminder that fires late (the computer was off): when it was meant for, in words. '' when it is on time.
+export function lateNote(was, now = new Date(), graceMs = 5 * 60000) {
+  const d = new Date(was), n = now instanceof Date ? now : new Date(now)
+  if (isNaN(d) || n - d <= graceMs) return ''
+  return ` (באיחור, הייתה אמורה להגיע ${spokenWhen(d, n)})`
+}

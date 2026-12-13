@@ -6,7 +6,7 @@ import path from 'node:path'
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-when-'))
 process.env.HELPER_DATA_DIR = tmp
 process.env.HELPER_OFFLINE = '1'
-const { spokenWhen } = await import('./when-text.js')
+const { spokenWhen, lateNote } = await import('./when-text.js')
 
 let passed = 0
 let failed = 0
@@ -57,5 +57,17 @@ const list = JSON.parse(await tool('list_reminders').run({}))
 ok(list.every((r) => r.when && !/:\d\d:\d\d/.test(r.when)), 'the list carries a spoken time')
 
 fs.rmSync(tmp, { recursive: true, force: true })
+// A reminder that fires late says when it was meant for, in words. Times are offsets from a fixed moment, since
+// importing the tools above set the process time zone.
+{
+  const at = new Date(2026, 11, 12, 21, 5)
+  const ago = (min) => new Date(at.getTime() - min * 60000)
+  const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  eq(lateNote(ago(2), at), '', 'two minutes late is on time')
+  eq(lateNote(ago(65), at), ` (באיחור, הייתה אמורה להגיע ${spokenWhen(ago(65), at)})`, 'late: when it was meant for')
+  ok(lateNote(ago(65), at).includes(clock(ago(65))) && !/:\d\d:\d\d/.test(lateNote(ago(65), at)), 'with the clock time, no seconds')
+  eq(lateNote(ago(65).toISOString(), at.getTime()), lateNote(ago(65), at), 'an ISO string and a number work too')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

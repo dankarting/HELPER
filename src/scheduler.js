@@ -13,6 +13,7 @@ import { lessonReminders } from './lessons.js'
 import { costTick } from './metrics.js'
 import { line, voiceLinesOld } from './voice-lines.js'
 import { humanError } from './style.js'
+import { lateNote } from './when-text.js'
 import { openGaps, clearGaps, proposeSkill } from './skills.js'
 import { learnerBackend, research } from './learner.js'
 import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
@@ -60,7 +61,7 @@ async function reminders(notify) {
     if (STEP[r.repeat]) r.at = nextOccurrence(r.at, r.repeat, now)
     else state.reminders = state.reminders.filter((x) => x !== r)
     // Missed while the computer was off: still delivered, and marked as late.
-    const late = now - Date.parse(was) > LATE_AFTER ? ` (באיחור, נקבעה ל-${new Date(was).toLocaleString('he-IL', { weekday: 'short', hour: '2-digit', minute: '2-digit' })})` : ''
+    const late = lateNote(was, now, LATE_AFTER)
     await notify(`⏰ *תזכורת${late}:* ${r.text}`, true, `reminder:${r.id}:${was}`)
   }
   save()
