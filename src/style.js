@@ -93,8 +93,23 @@ function escape(s) {
 }
 
 // Markdown that WhatsApp shows as raw symbols, turned into what WhatsApp renders.
+// A markdown table shows in WhatsApp as rows of pipes. Each row becomes a bullet: its first cell, then the rest
+// (with their column names when there are more than two columns).
+const cellsOf = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+function tables(text) {
+  return text.replace(/^[ \t]*\|.*\|[ \t]*\n[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*\n(?:[ \t]*\|.*\|[ \t]*(?:\n|$))*/gm, (block) => {
+    const [head, , ...rows] = block.trimEnd().split('\n')
+    const names = cellsOf(head)
+    const lines = rows.map(cellsOf).filter((r) => r.some(Boolean)).map((r) => {
+      const rest = r.slice(1).map((c, i) => (names.length > 2 && names[i + 1] && c ? `${names[i + 1]} ${c}` : c)).filter(Boolean)
+      return `• ${r[0]}${rest.length ? `: ${rest.join(', ')}` : ''}`
+    })
+    return `${lines.join('\n')}${/\n$/.test(block) ? '\n' : ''}`
+  })
+}
+
 function whatsappFormat(text) {
-  return text
+  return tables(text)
     .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title) => `*${title.replace(/\*+/g, '')}*`)
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
     .replace(/__(.+?)__/g, '_$1_')

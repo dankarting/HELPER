@@ -96,6 +96,11 @@ for (const [, expected] of CASES.slice(0, 20)) {
   passed++
 }
 assert.ok(styleTells('כמודל שפה אני לא יכול').length > 0)
+// A markdown table (pipes in WhatsApp) becomes one bullet per row.
+assert.equal(polish('המשמרות:\n\n| יום | שעה |\n|---|---|\n| א | 10 |\n| ב | 12 |\n\nזה הכול.'), 'המשמרות:\n\n• א: 10\n• ב: 12\n\nזה הכול.')
+assert.equal(polish('| שם | תפקיד | טלפון |\n| :--- | :---: | ---: |\n| דני | מנהל | 050 |\n| רון | | 052 |'), '• דני: תפקיד מנהל, טלפון 050\n• רון: טלפון 052')
+assert.equal(polish('a | b, and | c | are not a table'), 'a | b, and | c | are not a table')
+passed += 3
 passed++
 for (const [err, want] of [
   [new Error('LLM HTTP 503: upstream'), /עמוס/],
