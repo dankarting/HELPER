@@ -101,8 +101,14 @@ function clock() {
   await w.finish(true)
   ok(seen.length === 0 && c.pending() === 0, 'off: no reaction')
   const c2 = clock()
-  workReaction({ mode: 'weird', react: () => {}, ...c2 })
-  ok(c2.pending() === 1, 'an unknown mode falls back to slow')
+  const seen2 = []
+  workReaction({ mode: 'weird', react: (e) => seen2.push(e), ...c2 })
+  await new Promise((r) => setImmediate(r))
+  ok(c2.pending() === 0 && seen2[0] === '🤔', 'an unknown mode falls back to always (🤔 at once)')
+  const seen3 = []
+  workReaction({ react: (e) => seen3.push(e) })
+  await new Promise((r) => setImmediate(r))
+  ok(seen3[0] === '🤔', 'the default is always: 🤔 at once')
 }
 
 // a failing react never throws into the turn.

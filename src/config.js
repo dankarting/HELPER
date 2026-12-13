@@ -163,7 +163,7 @@ const build = () => ({
   whatsappSpokenReplies: env('WHATSAPP_SPOKEN_REPLIES') === 'on',
   // The reaction on his message while Helper works: slow = a thinking face only when it takes a while, then off;
   // always = the old 🤔 then ✅ on every message; off = none (src/work-reaction.js).
-  whatsappWorkReaction: env('WHATSAPP_WORK_REACTION', 'slow').toLowerCase(),
+  whatsappWorkReaction: env('WHATSAPP_WORK_REACTION', 'always').toLowerCase(),
   // Messages he sends in a row within this many ms are answered once, together (src/burst.js). 0 = each alone.
   // A plain thanks from him gets a ❤️ on the message instead of a written answer (src/thanks.js). off = the model answers.
   whatsappThanksReact: env('WHATSAPP_THANKS_REACT', 'on').toLowerCase() !== 'off',
