@@ -136,7 +136,7 @@ for (const unconfirmed of [null, undefined, '', '   ']) {
   const end = source.indexOf('      answered = true', start)
   assert(start >= 0 && end > start, 'production delivery block located')
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
-  const deliver = new AsyncFunction('reply', 'spokenReply', 'wantsVoice', 'speak', 'wa', 'state', 'presentSpeech', 'prepareWhatsAppSpeech', 'deliverWhatsAppSpeech', source.slice(start, end))
+  const deliver = new AsyncFunction('reply', 'spokenReply', 'wantsVoice', 'speak', 'wa', 'state', 'presentSpeech', 'prepareWhatsAppSpeech', 'deliverWhatsAppSpeech', 'quote', source.slice(start, end))
   for (const scenario of ['ok', 'synthesis-null', 'synthesis-reject', 'voice-reject', 'text-reject', 'text-null', 'text-undefined']) {
     const events = []
     let faceCalls = 0
@@ -276,7 +276,7 @@ try {
     assert.match(index, /source: 'whatsapp', spokenReply,/)
     assert.match(index, /const sent = await deliverWhatsAppSpeech/)
     assert.match(index, /if \(sent\.voiceSent\) presentSpeech\(\{ text: delivery\.speech, audio: spoken/)
-    assert.match(index, /await wa\.send\(state\.owner\.jid, reply\)/)
+    assert.match(index, /await wa\.send\(state\.owner\.jid, reply(?:, \{ quote \})?\)/)
   })
   check('ordinary and exhausted-turn system prompts both include scoped delivery style', () => {
     assert.match(agent, /content: spokenReplySystem\(system, ctx\)/)

@@ -127,5 +127,15 @@ ok(withoutNotes('מה עם [זה]') === 'מה עם [זה]', 'brackets inside his
 ok(withoutNotes('[רק הערה]') === '[רק הערה]', 'a bracket line with no newline is his own text')
 
 
+// An answer that comes after more of his messages, or late, is a swipe-reply to the message it answers.
+{
+  const fs = await import('node:fs')
+  const wa = fs.readFileSync(new URL('./whatsapp.js', import.meta.url), 'utf8')
+  const idx = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8')
+  ok(/quotable: msg\.message \? \{ key: msg\.key, message: msg\.message \}/.test(wa), 'each message carries what is needed to quote it')
+  ok(/i === 0 && quote\?\.key && quote\.message \? \{ quoted: quote \}/.test(wa), 'only the first bubble of a long answer quotes')
+  ok(/const quote = late \|\| burst\.size\(\) > 0 \? m\.quotable : null/.test(idx) && /wa\.send\(state\.owner\.jid, reply, \{ quote \}\)/.test(idx), 'quoted only when he wrote more meanwhile, or late')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

@@ -437,12 +437,15 @@ const wa = await startWhatsApp(async (m) => {
       // A spoken message gets a spoken answer, and in "always" voice mode so does a typed one.
       // The opt-in path keeps a full companion when speech cannot carry the whole answer.
       const textBefore = wa.lastSentId()
+      // He wrote more while this was worked on, or it is a late answer: the answer is a swipe-reply to his message,
+      // so it is clear which one it answers.
+      const quote = late || burst.size() > 0 ? m.quotable : null
       const delivery = spokenReply ? prepareWhatsAppSpeech(reply) : null
       const spoken = reply && wantsVoice ? await speak(delivery ? delivery.speech : reply, { prepared: Boolean(delivery) }).catch((e) => (console.log(`[voice] ${e.message}`), null)) : null
       if (delivery) {
         const sent = await deliverWhatsAppSpeech({
           reply, delivery, audio: spoken,
-          sendText: (text) => wa.send(state.owner.jid, text),
+          sendText: (text) => wa.send(state.owner.jid, text, { quote }),
           sendVoice: (audio) => wa.sendVoice(state.owner.jid, audio),
           onVoiceError: (e) => console.log(`[voice] ${e.message}`),
         })
@@ -453,7 +456,7 @@ const wa = await startWhatsApp(async (m) => {
           await wa.sendVoice(state.owner.jid, spoken)
           presentSpeech({ text: reply, audio: spoken, mime: 'audio/ogg', source: 'whatsapp', synthesize: false }).catch((e) => console.log(`[face] ${e.message}`))
         }
-        if (reply && (!spoken || /https?:\/\//.test(reply))) await wa.send(state.owner.jid, reply)
+        if (reply && (!spoken || /https?:\/\//.test(reply))) await wa.send(state.owner.jid, reply, { quote })
       }
       answered = true
       // The text bubble this reply went out in, if one did, so a 👍 on its question is his yes.

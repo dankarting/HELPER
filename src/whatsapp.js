@@ -397,7 +397,7 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           const own = ownIds()
           const jids = [jid, msg.key.senderPn, msg.key.remoteJidAlt].filter(Boolean).map(jidNormalizedUser)
           // lateSeconds > 0: the message was written before this run started, while the assistant was off.
-          return { jids, fromMe: Boolean(msg.key.fromMe), selfChat: jids.some((j) => own.includes(j)), key: msg.key, lateSeconds: Math.max(0, bootedAt - sentAt) }
+          return { jids, fromMe: Boolean(msg.key.fromMe), selfChat: jids.some((j) => own.includes(j)), key: msg.key, lateSeconds: Math.max(0, bootedAt - sentAt), quotable: msg.message ? { key: msg.key, message: msg.message } : null }
         }
         // Read what the message is before it is marked seen, without acting on it yet.
         const reaction = content?.reactionMessage ? content.reactionMessage.text || '' : null
@@ -501,10 +501,13 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
 
   let lastTextId = null
   return {
-    async send(jid, text) {
+    // quote: { key, message } of his message, to answer it as a swipe-reply (an answer that comes after other
+    // messages of his, or late), the way a person makes clear which message they are answering.
+    async send(jid, text, { quote } = {}) {
       if (!ready) throw notConnected()
       let last
-      for (let i = 0; i < text.length; i += 3500) last = await deliver(jid, { text: BOT_MARK + text.slice(i, i + 3500) })
+      for (let i = 0; i < text.length; i += 3500)
+        last = await deliver(jid, { text: BOT_MARK + text.slice(i, i + 3500) }, i === 0 && quote?.key && quote.message ? { quoted: quote } : undefined)
       if (last?.key?.id) lastTextId = last.key.id
       // The id WhatsApp knows the message by, for anyone who needs proof that it left.
       return last?.key?.id || null
