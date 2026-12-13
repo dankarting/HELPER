@@ -9,7 +9,7 @@ import { DATA_DIR } from './config.js'
 import { state as store, save } from './store.js'
 import { ingestGroupMetadata, syncParticipatingGroups, isSchoolworkGroup } from './groups.js'
 import { readHomeworkMedia, quotedAndCaption } from './schoolwork-media.js'
-import { readContext, readEdit, readRevoke } from './reply-context.js'
+import { readContext, readEdit, readRevoke, readShared } from './reply-context.js'
 import * as inflight from './inflight.js'
 
 const CATCH_UP = 12 * 3600
@@ -410,7 +410,8 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
         // He edited a message he sent a moment ago (WhatsApp allows it for 15 minutes): the corrected text comes in as
         // a message of its own, marked as a correction (src/reply-context.js). Before, the edit was dropped.
         const editedText = readEdit(content, { editType: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT, normalize: normalizeMessageContent, ours: (id) => sent.has(id), textOf: textOfContent })
-        const text = editedText || content?.conversation || content?.extendedTextMessage?.text || part?.caption || pin?.comment || pin?.caption || ''
+        // A video, GIF, sticker or contact card he sent becomes a note line instead of being dropped (src/reply-context.js).
+        const text = editedText || content?.conversation || content?.extendedTextMessage?.text || part?.caption || pin?.comment || pin?.caption || (!part && !pin && !sent.has(id) ? readShared(content) : '') || ''
         // He deleted a message for everyone: if it is still waiting, it is not answered (src/index.js).
         const revoked = readRevoke(content, { revokeType: proto.Message.ProtocolMessage.Type.REVOKE, ours: (id) => sent.has(id) })
         const handled = reaction !== null ? Boolean(reaction) : revoked ? true : Boolean(text || part || location) && !text.startsWith(BOT_MARK)

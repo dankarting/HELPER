@@ -1,5 +1,5 @@
 // node src/reply-context-selftest.js: a swipe-reply keeps what it answers, a forward is marked as not his words.
-import { readContext, readEdit, readRevoke, withReplyContext, withoutNotes } from './reply-context.js'
+import { readContext, readEdit, readRevoke, withReplyContext, withoutNotes, readShared } from './reply-context.js'
 
 let passed = 0
 let failed = 0
@@ -69,6 +69,23 @@ const captioned = await prepare({ text: withReplyContext('כמה זה עולה?'
 ok(captioned.text.endsWith('כמה זה עולה?') && !captioned.text.includes('מה יש בתמונה'), 'a caption is kept as is')
 ok((await prepare({ text: '', media: img })).text === 'מה יש בתמונה?', 'a plain photo is unchanged')
 fs.rmSync(tmp, { recursive: true, force: true })
+
+// What used to be dropped in silence now reaches the model as a note.
+{
+  const vid = readShared({ videoMessage: { caption: 'תראה מה קרה בקארטינג' } })
+  ok(vid.startsWith('[הוא שלח סרטון') && vid.endsWith('\nתראה מה קרה בקארטינג'), 'a video with a caption: a note, then his words')
+  ok(withoutNotes(vid) === 'תראה מה קרה בקארטינג', 'memory reads only his words')
+  ok(/^\[הוא שלח סרטון[^\n]*\]$/.test(readShared({ videoMessage: {} })), 'a video with no words is one note line')
+  ok(readShared({ videoMessage: { gifPlayback: true } }).includes('GIF'), 'a GIF is called a GIF')
+  ok(readShared({ videoMessage: { caption: '​סרטון ששלחתי' } }) === '', 'a video Helper sent itself is not answered')
+  ok(readShared({ stickerMessage: {} }).includes('👍'), 'a sticker: a reaction is enough')
+  const card = readShared({ contactMessage: { displayName: 'יוסי [מוסך]', vcard: 'BEGIN:VCARD\nVERSION:3.0\nFN:יוסי\nitem1.TEL;waid=972501234567:+972 50-123-4567\nEND:VCARD' } })
+  ok(card.includes('יוסי מוסך') && card.includes('+972501234567') && !/\][^\n]*\]/.test(card) && card.startsWith('[') && card.endsWith(']'), `a shared contact: name and number, one clean note: ${card}`)
+  const two = readShared({ contactsArrayMessage: { contacts: [{ displayName: 'א', vcard: 'TEL:0501111111' }, { displayName: 'ב', vcard: 'TEL:0502222222' }] } })
+  ok(two.includes('אנשי קשר') && two.includes('0501111111') && two.includes('0502222222'), 'several contacts are listed')
+  ok(readShared({ conversation: 'שלום' }) === '' && readShared(null) === '', 'anything else is left alone')
+}
+
 
 // Stacked notes (a late message that also quotes one) all come off before memory is searched.
 ok(withoutNotes('[נכתבה לפני 12 דקות]\n[הוא ענה על: "x"]\nמה עם הפגישה') === 'מה עם הפגישה', 'stacked note lines all come off')

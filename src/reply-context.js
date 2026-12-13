@@ -68,3 +68,36 @@ export function withReplyContext(text, { quoted: raw, quotedMine, forwarded, edi
 // message, a call bridge). Several can stack, so all leading ones go.
 export const withoutNotes = (text) => String(text ?? '').replace(/^(?:\[[^\]\n]*\]\n)+/, '')
 
+// A message with nothing the rest of the code reads (no text, photo, voice, file or location): a video, a GIF, a
+// sticker or a shared contact. Before, it was dropped in silence, as if Helper had not seen it. Now it becomes a
+// note line (and the caption under it), so he gets an answer a person would give. '' for anything else, and for
+// a caption Helper wrote itself.
+const vcardLines = (vcard) => String(vcard || '').split(/\r?\n/)
+function contactLine(c) {
+  const lines = vcardLines(c?.vcard)
+  const name = oneLine(c?.displayName || lines.find((l) => /^FN[:;]/i.test(l))?.replace(/^FN[^:]*:/i, '') || '')
+  const phones = lines.filter((l) => /^(?:item\d+\.)?TEL[:;]/i.test(l)).map((l) => l.slice(l.lastIndexOf(':') + 1).replace(/[^\d+]/g, '')).filter((n) => n.length >= 7)
+  return [name, ...new Set(phones)].filter(Boolean).join(' ').slice(0, 120)
+}
+export function readShared(content, { english = false } = {}) {
+  const video = content?.videoMessage || content?.ptvMessage
+  if (video) {
+    const caption = String(video.caption || '')
+    if (caption.startsWith(BOT_MARK)) return ''
+    const gif = Boolean(video.gifPlayback)
+    const note = gif
+      ? english ? 'He sent a GIF. You cannot see it; answer the way a friend would, briefly' : 'הוא שלח GIF. אתה לא רואה אותו; תגיב כמו חבר, בקצרה'
+      : english ? 'He sent a video. You cannot watch videos, only read what he wrote with it' : 'הוא שלח סרטון. אין לך איך לצפות בסרטון עצמו, רק לקרוא מה שכתב איתו'
+    return caption.trim() ? `[${note}]\n${caption}` : `[${note}]`
+  }
+  if (content?.stickerMessage)
+    return english ? '[He sent a sticker with no words. If you have nothing to add, react 👍 and write nothing]' : '[הוא שלח מדבקה בלי מילים. אם אין לך מה להוסיף, הגב ב-👍 ואל תכתוב כלום]'
+  const cards = content?.contactMessage ? [content.contactMessage] : content?.contactsArrayMessage?.contacts || []
+  const people = cards.map(contactLine).filter(Boolean).slice(0, 5)
+  if (people.length) {
+    const list = people.join('; ')
+    return english ? `[He shared ${people.length > 1 ? 'contacts' : 'a contact'}: ${list}. If he said nothing else, ask in a few words what to do with it]` : `[הוא שיתף ${people.length > 1 ? 'אנשי קשר' : 'איש קשר'}: ${list}. אם לא כתב מה לעשות, שאל במילים ספורות]`
+  }
+  return ''
+}
+
