@@ -157,6 +157,12 @@ function whatsappFormat(text) {
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, '')
     // Other bullet marks, and a bullet glued to its text, become WhatsApp's one bullet: "• item".
     .replace(/^(\s*)(?:[◦▪●▫■□➤➢►‣·]|•)\s*(?=\S)/gm, '$1• ')
+    // A to-do list ("- [ ] item") shows as boxes, not brackets.
+    .replace(/^(\s*)• \[ \]\s*(?=\S)/gm, '$1☐ ')
+    .replace(/^(\s*)• \[[xX]\]\s*(?=\S)/gm, '$1☑ ')
+    // HTML a model slips in (often inside tables): a line break and the common entities, as WhatsApp would show them.
+    .replace(/[ \t]*<br\s*\/?>[ \t]*/gi, '\n')
+    .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
     // "1)" steps read as "1."
     .replace(/^(\s*)(\d{1,2})\)\s+(?=\S)/gm, '$1$2. ')
     // A bold title line in the middle of text gets air above it, so groups read apart.
