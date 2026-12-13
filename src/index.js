@@ -242,6 +242,12 @@ const wa = await startWhatsApp(async (m) => {
     return
   }
   let text = m.text.trim()
+  // He corrected a message that is still waiting in line: the waiting one takes the new words (its notes stay),
+  // so it is answered once, as he meant it, not answered and then answered again as an edit.
+  if (m.edited && m.editOf && text && burst.editId(m.editOf, (was) => was.slice(0, was.length - withoutNotes(was).length) + text)) {
+    console.log('[whatsapp] a waiting message was edited; it will be answered as corrected')
+    return
+  }
 
   // A reaction answers a pending approval: thumbs-up approves, thumbs-down cancels. Otherwise a 👍/👎 on the question
   // his last reply asked is his yes/no to it (src/reaction-answer.js), and anything else is ignored.

@@ -57,6 +57,14 @@ export function createBurst({ quietMs = 1500, maxMs = 6000, maxPhotos = 5, sleep
       waiting = waiting.filter((x) => !group.includes(x))
       return group
     },
+    // He corrected a message that is still waiting its turn: it is answered as corrected, once, with no note
+    // about an edit. rewrite(oldText) -> new text. null when that message is not waiting (already answered).
+    editId(msgId, rewrite) {
+      const item = waiting.find((x) => msgId && x.msgId === msgId && !x.revoked)
+      if (!item) return null
+      item.text = rewrite(String(item.text || ''))
+      return item
+    },
     // A message he deleted before its turn: taken out by its id, and marked so its turn knows. The item, or null.
     dropId(msgId) {
       const item = waiting.find((x) => msgId && x.msgId === msgId)

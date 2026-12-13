@@ -460,7 +460,7 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           return { kind: c.imageMessage ? 'image' : c.audioMessage ? 'audio' : p === v ? 'video' : 'file', buffer, mime: p.mimetype || '', name: p.fileName || '', gif: Boolean(v?.gifPlayback), ...(!part && { quoted: true }) }
         }
         // A swipe-reply keeps what it answers; a forward is marked as someone else's words (src/reply-context.js).
-        run({ ...base(), text, getMedia, hasMedia: Boolean(part || qpart), photo: Boolean(content?.imageMessage || (qpart && qmsg.imageMessage)), quotedMedia: Boolean(!part && qpart), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true }) })
+        run({ ...base(), text, getMedia, hasMedia: Boolean(part || qpart), photo: Boolean(content?.imageMessage || (qpart && qmsg.imageMessage)), quotedMedia: Boolean(!part && qpart), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true, editOf: content.protocolMessage.key?.id || '' }) })
       }
     })
   }

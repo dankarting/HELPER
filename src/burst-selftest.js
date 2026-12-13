@@ -198,5 +198,14 @@ const msg = (text, extra = {}) => ({ text, joinable: true, group: 0, ...extra })
   ok(textsOf([{ text: 'כן' }, { text: 'לא' }, { text: 'כן' }]).length === 3, 'not consecutive: kept')
 }
 
+// He corrects a message still waiting its turn: it is answered with the new words, its notes kept.
+{
+  const b = createBurst({ quietMs: 0 })
+  const a = b.add({ text: '[ענה על: משהו]\nתזמין לשלושה', msgId: 'A', group: 1, joinable: true })
+  ok(b.editId('A', (was) => was.slice(0, was.indexOf('\n') + 1) + 'תזמין לארבעה') === a && a.text === '[ענה על: משהו]\nתזמין לארבעה', 'edited in place')
+  ok(b.editId('B', (w) => w) === null, 'not waiting: null')
+  ok((await b.take(a))?.[0].text.endsWith('לארבעה') && b.editId('A', (w) => w) === null, 'once taken, an edit is a message of its own')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
