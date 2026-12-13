@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { humanError } from './style.js'
 import { config, DATA_DIR } from './config.js'
 import { state, save, newId } from './store.js'
 import { webSearch, fetchPage } from './web.js'
@@ -495,7 +496,7 @@ ${await askGemini(question)}`
       // Not awaited: a video outlasts the turn, so it is delivered on its own when done.
       create.createVideo(args).then(
         (video) => ctx.sendMedia(video),
-        (e) => ctx.say(`⚠️ יצירת הסרטון נכשלה: ${e.message}`)
+        (e) => ctx.say(`⚠️ יצירת הסרטון נכשלה: ${humanError(e)}`)
       ).catch((e) => console.log(`[video] ${e.message}`))
       return 'הסרטון בהכנה ויישלח למשתמש לבד בעוד כמה דקות. אמור לו את זה ואל תחכה.'
     },
