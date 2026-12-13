@@ -77,6 +77,8 @@ function guardPass(text, { first, last }) {
     .replace(/(?<![א-ת])אני (?:מצטער|מצטערת|מתנצל|מתנצלת),? אך(?![א-ת])/gu, 'סליחה, אבל')
     .replace(/(?<![א-ת])במידה ו(?=[א-ת])/gu, 'אם ')
     .replace(/(?<![א-ת])על מנת (?=[לש][א-ת])/gu, 'כדי ')
+    // "!!!" reads as shouting or as a bot trying to sound excited; one is enough.
+    .replace(/!{2,}/g, '!')
     // "אינני יכול" / "המחיר הינו": the formal forms; mid-sentence only for הינו/הינם, since "הינו" opening a sentence
     // can mean "here he is".
     .replace(/(?<![א-ת])(?:אינני|איני)(?= [א-ת])/gu, 'אני לא')
