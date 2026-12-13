@@ -53,7 +53,7 @@ export function doctorReport(checks = {}, { failures = recentFailures(), health 
   line('שיחות קוליות', checks.voice, fixFor('livekit'))
   for (const [key, h] of Object.entries(health)) if (h?.down) bad.push(`• *${key}* לא עונה. ${fixFor(key) || fixFor(h.error) || 'אבדוק שוב בעצמי בסבב הבא.'}`)
   if (unreadable?.count && Date.now() - (unreadable.at || 0) < 86400000)
-    bad.push(`• ${unreadable.count} הודעות שלך היום לא נפתחו (הצפנה של וואטסאפ). אם זה חוזר: מכשירים מקושרים → לנתק את HELPER ולסרוק מחדש.`)
+    bad.push(`• ${unreadable.count === 1 ? 'הודעה אחת שלך היום לא נפתחה' : `${unreadable.count} הודעות שלך היום לא נפתחו`} (הצפנה של וואטסאפ). אם זה חוזר: מכשירים מקושרים → לנתק את HELPER ולסרוק מחדש.`)
   const fails = failures.slice(0, 6).map((f) => `• ${f.tool} נכשל ${f.n === 1 ? 'פעם אחת' : `${f.n} פעמים`}: ${f.last || 'בלי פירוט'}${fixFor(f.last) ? `\n  ← ${fixFor(f.last)}` : ''}`)
   const parts = []
   parts.push(bad.length ? `*מה לא עובד עכשיו*\n${bad.join('\n')}` : '*הכול מחובר* ✅')

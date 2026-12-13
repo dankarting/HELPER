@@ -32,7 +32,7 @@ export function status(connectedSince) {
     `*${config.botName}* | מודל: ${chatModel()}${config.llm.cheapModel ? ` | רקע: ${config.llm.cheapModel}` : ''}`,
     `וואטסאפ: ${connectedSince ? `מחובר ברצף ${ago(connectedSince).replace('לפני ', '')}` : 'לא מחובר'} | אזור זמן: ${process.env.TZ}`,
     `הודעות קוליות: ${canHear() ? 'מבין' : 'כבוי'}${canSpeak() ? ' ועונה בקול' : ''} | מחשב: ${config.computerMode}${bridgeLabel()} | טלפון: ${phoneEnabled() ? config.phone.mode : 'כבוי'} | GitHub: ${config.githubToken ? 'מחובר' : 'לא מחובר'}`,
-    `שעות שקט: ${process.env.QUIET_HOURS?.trim() || 'כבוי'}${state.outbox.length ? ` | ${state.outbox.length} הודעות ממתינות לשליחה` : ''}`,
+    `שעות שקט: ${process.env.QUIET_HOURS?.trim() || 'כבוי'}${state.outbox.length ? ` | ${state.outbox.length === 1 ? 'הודעה אחת ממתינה' : `${state.outbox.length} הודעות ממתינות`} לשליחה` : ''}`,
     '',
     '*מקורות*',
     ...google.flatMap((a) => [sourceLine(`Gmail ${a}`, `gmail ${a}`), sourceLine(`Classroom ${a}`, `classroom ${a}`)]),
