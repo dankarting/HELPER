@@ -773,7 +773,7 @@ const monitoring = createMonitoring({
   // Kept for the model as well (src/sent-notes.js): the brief and alerts never enter the chat history.
   send: (text) => wa.send(state.owner.jid, text).then((r) => (noteSent(text), r)),
   onSent: (type) => avatarEvent(type === 'alert' ? 'alert' : 'message'),
-  getDay,
+  getDay: () => getDay(new Date(), { credit: true }),
   news: () => (newsInBrief() ? newsDigest() : ''),
   // Spoken morning brief on the face page. presentSpeech does nothing while FACE_ENABLED is off.
   onBrief: (text) => presentSpeech({ text, source: 'brief' }),

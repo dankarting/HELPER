@@ -8,6 +8,7 @@ import { briefLines } from './groups.js'
 import { enabled as schoolworkOn, briefHomework } from './schoolwork.js'
 import { config } from './config.js'
 import { weatherToday } from './services.js'
+import { creditLine } from './ai-credit.js'
 
 const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const time = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
@@ -15,7 +16,8 @@ const time = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', m
 // `lessonsText` is "יום ראשון:\n08:10 ..." or a sentence saying there is nothing; only a real timetable is kept.
 export const lessonsOnly = (text) => (/^יום [^\n]*:\n/.test(text) ? text.replace(/^יום [^\n]*:\n/, '') : '')
 
-export async function getDay(now = new Date()) {
+// credit: also ask OpenRouter how much AI credit is left (the morning message only, not the day note's refreshes).
+export async function getDay(now = new Date(), { credit: withCredit = false } = {}) {
   const end = new Date(now).setHours(23, 59, 59, 999)
   const events = calendarOn() ? (await listEvents(1).catch(() => [])).filter((e) => e.start <= end).map((e) => ({ when: time(e.start), title: e.title })) : []
   const reminders = state.reminders.filter((r) => Date.parse(r.at) <= end).map((r) => ({ time: time(r.at), text: r.text }))
@@ -39,5 +41,7 @@ export async function getDay(now = new Date()) {
   const homework = schoolworkOn() ? briefHomework(now.getTime()) : state.homework.open
   // Today's weather where he is (his last shared location, else BRIEF_CITY). Never online in tests.
   const weather = config.briefWeather && process.env.HELPER_OFFLINE !== '1' ? await weatherToday(state.location?.city || config.briefCity).catch(() => null) : null
-  return { events, reminders, homework, tasks, lessons, groups, weather }
+  // A line when the AI credit at OpenRouter is low (src/ai-credit.js). Never online in tests.
+  const credit = withCredit && process.env.HELPER_OFFLINE !== '1' ? await creditLine().catch(() => '') : ''
+  return { events, reminders, homework, tasks, lessons, groups, weather, credit }
 }

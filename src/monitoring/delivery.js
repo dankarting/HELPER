@@ -57,6 +57,7 @@ export function todayText(day, today) {
   part('משימות להיום:', [...(day.tasks || []).map((t) => `${t.title}${t.overdue ? ' (באיחור)' : ''}`), ...(day.reminders || []).map((r) => `${r.time} ${r.text}`)])
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
   part('מהקבוצות:', day.groups || [])
+  if (day.credit) lines.push('', day.credit)
   const weather = weatherSentence(day.weather)
   if (!lines.length) return config.briefAlways ? `${hello()}${weather ? ` ${weather}` : ''} אין היום יומן, משימות או שיעורים.` : ''
   return [`${hello()} היום ${today.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}:`, ...(weather ? [weather] : []), ...lines].join('\n')
@@ -183,6 +184,7 @@ export function createDelivery(deps) {
     if (agenda.length) lines.push(`היום (${today.toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' })}):`, ...agenda)
     if (day.homework?.length) lines.push('', 'מטלות שאין לי אישור שהוגשו:', ...day.homework.map((h) => `- ${h.title} (${h.course}) - ${h.due}`))
     if (day.groups?.length) lines.push('', 'מהקבוצות:', ...day.groups.map((g) => `- ${g}`))
+    if (day.credit) lines.push('', day.credit)
 
     // What was already delivered as an interrupt is not repeated here.
     const held = s.watches.flatMap((w) => w.pending_batch).filter((item) => !s.delivered.includes(item.event_id))
