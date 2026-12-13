@@ -329,6 +329,13 @@ export function comingUp(now = Date.now(), days = 7) {
   return out.sort((a, b) => a.inDays - b.inDays)
 }
 
+// For the morning message: a birthday or anniversary today or tomorrow, one sentence each. BRIEF_OCCASIONS=off: none.
+const kindOf = (what) => (/הולד|יומולדת|נולד|birthday/i.test(what) ? 'יום הולדת' : /נישואין|anniversary/i.test(what) ? 'יום נישואין' : what)
+export function occasionLines(now = Date.now()) {
+  if (!on() || String(process.env.BRIEF_OCCASIONS || '').toLowerCase() === 'off') return []
+  return comingUp(now, 1).map(({ e, inDays, what }) => `${inDays === 0 ? 'היום' : 'מחר'} ${kindOf(what)} של ${e.name}${e.role ? ` (${e.role})` : ''}.`)
+}
+
 const whenHe = (n, date) => (n === 0 ? 'היום' : n === 1 ? 'מחר' : `ביום ${date.toLocaleDateString('he-IL', { weekday: 'long' })} (עוד ${n} ימים)`)
 const whenEn = (n, date) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `on ${date.toLocaleDateString('en-GB', { weekday: 'long' })} (in ${n} days)`)
 

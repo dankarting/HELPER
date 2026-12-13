@@ -10,6 +10,7 @@ import { config } from './config.js'
 import { weatherToday } from './services.js'
 import { creditLine } from './ai-credit.js'
 import { prepareDay, preparedFor } from './prep.js'
+import { occasionLines } from './entities.js'
 
 const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const time = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
@@ -48,5 +49,13 @@ export async function getDay(now = new Date(), { credit: withCredit = false, pre
   const weather = config.briefWeather && process.env.HELPER_OFFLINE !== '1' ? await weatherToday(state.location?.city || config.briefCity).catch(() => null) : null
   // A line when the AI credit at OpenRouter is low (src/ai-credit.js). Never online in tests.
   const credit = withCredit && process.env.HELPER_OFFLINE !== '1' ? await creditLine().catch(() => '') : ''
-  return { events, reminders, homework, tasks, lessons, groups, weather, credit, prepared }
+  // A birthday or anniversary of someone in his life, today or tomorrow (src/entities.js).
+  const occasions = (() => {
+    try {
+      return occasionLines(now.getTime())
+    } catch {
+      return []
+    }
+  })()
+  return { events, reminders, homework, tasks, lessons, groups, weather, credit, prepared, occasions }
 }

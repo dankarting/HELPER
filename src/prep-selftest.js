@@ -87,6 +87,21 @@ state.prepEvening = ''
 ok((await eveningPrep(at(21, 30), { fetchFn: async () => assert.fail('off'), events: tomorrow })).length === 0, 'PREP_EVENING=off: no evening run')
 config.prepEvening = '21:00'
 
+// Birthdays in the morning message (src/entities.js occasionLines).
+{
+  const ent = await import('./entities.js')
+  ent.rememberAbout({ name: 'דנה', type: 'person', role: 'אחותו', facts: ['יום הולדת 15 בדצמבר'] })
+  ent.rememberAbout({ name: 'יואב', type: 'person', facts: ['נולד ב-20.12'] })
+  const occ = ent.occasionLines(now.getTime())
+  ok(occ.length === 1 && occ[0] === 'מחר יום הולדת של דנה (אחותו).', `tomorrow only, not next week: ${occ}`)
+  ok(ent.occasionLines(new Date(2026, 11, 20, 8).getTime())[0] === 'היום יום הולדת של יואב.', '"נולד ב-" reads as a birthday, today')
+  const t = todayText({ events: [], occasions: occ }, now)
+  ok(t.includes('\nמחר יום הולדת של דנה (אחותו).'), 'the line is in the morning message')
+  process.env.BRIEF_OCCASIONS = 'off'
+  ok(ent.occasionLines(now.getTime()).length === 0, 'BRIEF_OCCASIONS=off: none')
+  delete process.env.BRIEF_OCCASIONS
+}
+
 // The check-in may do the safe step first and say so; ANTICIPATE=off takes that out.
 const { checkInPrompt } = await import('./scheduler.js')
 ok(checkInPrompt().includes('כבר שמתי לך תזכורת') && checkInPrompt().includes('SKIP'), 'a check-in may do a safe step and still SKIP when there is nothing')

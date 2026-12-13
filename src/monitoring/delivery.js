@@ -61,6 +61,7 @@ export function todayText(day, today) {
     else lines.push('', label, ...items.map((i) => `- ${i}`))
   }
   part('ביומן:', (day.events || []).map((e) => `${e.when} ${e.title}`))
+  if (day.occasions?.length) lines.push('', ...day.occasions)
   part('משימות להיום:', [...(day.tasks || []).map((t) => `${t.title}${t.overdue ? ' (באיחור)' : ''}`), ...(day.reminders || []).map((r) => `${r.time} ${r.text}`)])
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
   part('מהקבוצות:', day.groups || [])
@@ -190,6 +191,7 @@ export function createDelivery(deps) {
     const lines = []
     const agenda = [...day.events.map((e) => `- ${e.when} ${e.title}`), ...day.reminders.map((r) => `- ${r.time} ${r.text}`)]
     if (agenda.length) lines.push(`היום (${today.toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' })}):`, ...agenda)
+    if (day.occasions?.length) lines.push('', ...day.occasions)
     if (day.homework?.length) lines.push('', 'מטלות שאין לי אישור שהוגשו:', ...day.homework.map((h) => `- ${h.title} (${h.course}) - ${h.due}`))
     if (day.groups?.length) lines.push('', 'מהקבוצות:', ...day.groups.map((g) => `- ${g}`))
     lines.push(...preparedLines(day))
