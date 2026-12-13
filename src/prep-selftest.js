@@ -121,7 +121,11 @@ config.prepEvening = '21:00'
 // The check-in may do the safe step first and say so; ANTICIPATE=off takes that out.
 const { checkInPrompt } = await import('./scheduler.js')
 ok(checkInPrompt().includes('כבר שמתי לך תזכורת') && checkInPrompt().includes('SKIP'), 'a check-in may do a safe step and still SKIP when there is nothing')
-const { proactiveRules } = await import('./proactive.js')
+const { proactiveRules, checkInContext } = await import('./proactive.js')
+state.reminders = [{ id: 1, text: 'x', at: at(15, 20).toISOString(), prep: 'a', prepLine: 'שמתי לך תזכורת ב-15:20 לצאת לאימון.' }]
+ok(checkInContext(now.getTime()).includes('כבר עשית לבד') && checkInContext(now.getTime()).includes('15:20'), 'a check-in knows what was already set, so it does not set it twice')
+ok(!checkInContext(at(16).getTime()).includes('כבר עשית לבד'), 'once it has rung it is no longer listed')
+state.reminders = []
 ok(proactiveRules(false).includes('לעבוד לפניו') && proactiveRules(true).includes('Work ahead of him'), 'the standing initiative rules say: do the safe step first')
 config.anticipate = false
 ok(!proactiveRules(false).includes('לעבוד לפניו') && proactiveRules(false).includes('עשה ותגיד, במקום לשאול'), 'ANTICIPATE=off: the old rule (4)')

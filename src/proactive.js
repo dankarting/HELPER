@@ -215,6 +215,9 @@ export function checkInContext(now = Date.now()) {
   if (plan?.steps?.some((s) => s.status === 'pending' || s.status === 'doing')) parts.push(`משימה שהתחלתם ולא נגמרה: ${plan.goal}`)
   const hw = state.homework?.open || []
   if (hw.length) parts.push(`מטלות שעוד לא הוגשו: ${hw.slice(0, 4).map((w) => `${w.title} (${w.due})`).join('; ')}`)
+  // What Helper already set on its own (src/prep.js), so a check-in does not offer it again or set it twice.
+  const ahead = (state.reminders || []).filter((r) => r.prepLine && Date.parse(r.at) > now).slice(0, 4)
+  if (ahead.length) parts.push(`כבר עשית לבד (לא להציע שוב ולא לקבוע פעמיים): ${ahead.map((r) => r.prepLine).join(' ')}`)
   if (!parts.length) return ''
   return `\n\nמה שפתוח אצלו עכשיו (הכי טוב להציע לסגור אחד מאלה, עם דבר קונקרטי שאתה יכול לעשות):\n${parts.join('\n')}`
 }
