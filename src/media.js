@@ -239,3 +239,14 @@ async function seeVideo(text, words, media, look = lookAtVideo) {
 }
 export const seeVideoForTest = seeVideo
 
+// Several photos sent together (pages of one worksheet) as one turn: their pictures in order, and his words.
+export function preparePhotos(text, photos) {
+  text = String(text || '').trim()
+  const words = text.replace(/^(?:\[[^\]\n]*\]\n?)+/, '').trim()
+  const images = photos.filter((p) => p?.buffer).map((p) => `data:${/^image\//.test(p.mime || '') ? p.mime : 'image/jpeg'};base64,${p.buffer.toString('base64')}`)
+  if (!images.length) return { text: [text, '[הוא שלח תמונות, אבל לא הצלחתי לפתוח אותן. אמור לו ובקש שישלח שוב]'].filter(Boolean).join('\n') }
+  const lost = photos.length - images.length
+  const note = images.length > 1 || lost ? `[${images.length > 1 ? `${images.length} תמונות ששלח ברצף, לפי הסדר` : 'תמונה ששלח'}${lost ? `. ${lost === 1 ? 'תמונה אחת' : `${lost} תמונות`} לא נפתחה, אמור לו` : ''}]` : ''
+  return { text: [note, text, !words && (images.length > 1 ? 'מה יש בתמונות?' : 'מה יש בתמונה?')].filter(Boolean).join('\n'), image: images.length > 1 ? images : images[0] }
+}
+

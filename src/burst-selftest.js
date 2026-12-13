@@ -143,5 +143,19 @@ const msg = (text, extra = {}) => ({ text, joinable: true, group: 0, ...extra })
   ok(b.size() === 1, 'the message after it still waits for its own turn')
 }
 
+// Photos sent in a row (pages of one worksheet) join, with his words, up to maxPhotos per turn.
+{
+  const c = clock()
+  const b = createBurst({ quietMs: 1500, maxMs: 6000, maxPhotos: 2, ...c })
+  const p1 = b.add(msg('', { photo: true }))
+  b.add(msg('', { photo: true }))
+  const w = b.add(msg('תפתור לי'))
+  const p3 = b.add(msg('', { photo: true }))
+  const g = await b.take(p1)
+  ok(g.length === 3 && g[2] === w && joinTexts(g) === 'תפתור לי', 'two photos and his words: one turn')
+  const g2 = await b.take(p3)
+  ok(g2.length === 1 && g2[0] === p3, 'the photo past the limit starts the next turn')
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

@@ -8,7 +8,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-video-test-'))
 process.env.HELPER_DATA_DIR = tmp
 process.env.HELPER_OFFLINE = '1'
 const { lookAtVideo } = await import('./video-look.js')
-const { seeVideoForTest: seeVideo } = await import('./media.js')
+const { seeVideoForTest: seeVideo, preparePhotos } = await import('./media.js')
 
 let passed = 0
 let failed = 0
@@ -70,5 +70,17 @@ if (spawnSync('ffmpeg', ['-version']).status === 0) {
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })
+// Several photos in one turn: every picture, in order, and a question when he wrote nothing.
+{
+  const jpg = { buffer: Buffer.from('a'), mime: 'image/jpeg' }
+  const two = preparePhotos('', [jpg, { buffer: Buffer.from('b'), mime: 'image/png' }])
+  ok(Array.isArray(two.image) && two.image.length === 2 && two.image[1].startsWith('data:image/png;base64,'), 'two photos: two pictures, in order')
+  ok(/\[2 תמונות ששלח ברצף, לפי הסדר\]/.test(two.text) && /מה יש בתמונות\?/.test(two.text), 'and a note with the count, and the question')
+  const said = preparePhotos('[משיב ל: x]\nתפתור', [jpg, null])
+  ok(typeof said.image === 'string' && /לא נפתחה/.test(said.text) && /תפתור/.test(said.text) && !/מה יש/.test(said.text), 'one photo did not open: he is told, and his words stay')
+  const none = preparePhotos('', [null])
+  ok(!none.image && /לא הצלחתי לפתוח/.test(none.text), 'no photo opened: no picture, and he is asked to send again')
+}
+
 console.log(`${passed} passed, ${failed} failed${skipped ? `, ${skipped} skipped` : ''}`)
 if (failed) process.exit(1)

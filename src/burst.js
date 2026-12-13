@@ -3,9 +3,20 @@
 // starts it waits a short quiet moment for the rest, then hands back every message to answer together.
 // Pure apart from the clock: the caller passes sleep and now in tests.
 
-export function createBurst({ quietMs = 1500, maxMs = 6000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+export function createBurst({ quietMs = 1500, maxMs = 6000, maxPhotos = 5, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
   let waiting = []
-  const fits = (first, next) => next.joinable && next.group === first.group
+  // item.photo: a photo, which may join too (several pages of one worksheet), up to maxPhotos in one turn.
+  const fits = (first, next, photos) => next.joinable && next.group === first.group && !(next.photo && photos >= maxPhotos)
+  // The items from index i that would be answered together with waiting[i].
+  const run = (i) => {
+    const group = [waiting[i]]
+    let photos = waiting[i].photo ? 1 : 0
+    for (let j = i + 1; j < waiting.length && fits(waiting[i], waiting[j], photos); j++) {
+      group.push(waiting[j])
+      if (waiting[j].photo) photos++
+    }
+    return group
+  }
   return {
     // item: { joinable, group } and anything else the caller keeps on it. group: messages of different groups
     // (e.g. before and after a stop) are never joined.
@@ -31,16 +42,14 @@ export function createBurst({ quietMs = 1500, maxMs = 6000, sleep = (ms) => new 
         const i = waiting.indexOf(item)
         // Deleted by him while its turn waited for the rest: not answered; the messages after it get their own turn.
         if (i < 0) return null
-        let last = item.at
-        for (let j = i + 1; j < waiting.length && fits(item, waiting[j]); j++) last = waiting[j].at
+        const last = run(i).at(-1).at
         const left = Math.min(quietMs - (now() - last), maxMs - (now() - start))
         if (left <= 0) break
         await sleep(left)
       }
       const i = waiting.indexOf(item)
       if (i < 0) return null
-      const group = [item]
-      for (let j = i + 1; j < waiting.length && fits(item, waiting[j]); j++) group.push(waiting[j])
+      const group = run(i)
       waiting = waiting.filter((x) => !group.includes(x))
       return group
     },

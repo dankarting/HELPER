@@ -54,7 +54,7 @@ export function pairingNumber(raw) {
   return d.length >= 10 && d.length <= 15 ? d : ''
 }
 
-// onMessage({ jids, fromMe, selfChat, key, lateSeconds, text, getMedia, hasMedia, reaction?, location? })
+// onMessage({ jids, fromMe, selfChat, key, lateSeconds, text, getMedia, hasMedia, photo, reaction?, location? })
 // onReady({ jid, lid }): the linked account's own ids, each time the connection opens.
 // onGroup({ group, id, sender, senderName, at, text, fromMe }): a text message in a group, for src/groups.js. Read only.
 // groupName(jid) / setGroupName(jid, name): the group's subject, looked up once and kept there.
@@ -451,7 +451,7 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           return { kind: content.imageMessage ? 'image' : content.audioMessage ? 'audio' : part === clip ? 'video' : 'file', buffer, mime: part.mimetype || '', name: part.fileName || '', gif: Boolean(clip?.gifPlayback) }
         }
         // A swipe-reply keeps what it answers; a forward is marked as someone else's words (src/reply-context.js).
-        run({ ...base(), text, getMedia, hasMedia: Boolean(part), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true }) })
+        run({ ...base(), text, getMedia, hasMedia: Boolean(part), photo: Boolean(content?.imageMessage), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true }) })
       }
     })
   }

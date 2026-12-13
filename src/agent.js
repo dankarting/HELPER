@@ -795,7 +795,9 @@ function seenThisTurn(mark) {
 export async function runTurn(userText, ctx, image) {
   const mark = state.history.length
   const started = Date.now()
-  const userMsg = { role: 'user', content: image ? [{ type: 'text', text: userText }, { type: 'image_url', image_url: { url: image } }] : userText }
+  // One photo, or several sent together (an array of data URLs), in the order he sent them.
+  const images = [image].flat().filter(Boolean)
+  const userMsg = { role: 'user', content: images.length ? [{ type: 'text', text: userText }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] : userText }
   state.history.push(userMsg)
   // A plan left open in an earlier message (out of steps, waiting on him) is offered back, so "תמשיך" continues it.
   ctx = ctx ?? {}
@@ -816,7 +818,7 @@ export async function runTurn(userText, ctx, image) {
   try {
     // The team (src/team/conductor.js, off unless TEAM_MODE is set): a flight with limits, or a big task that
     // opens the war room. A request it takes is answered by it, once. null = the turn goes on as before.
-    const team = await conduct(userText, { ...ctx, image: Boolean(image) })
+    const team = await conduct(userText, { ...ctx, image: images.length > 0 })
     if (team) {
       state.history.push({ role: 'assistant', content: team.reply })
       recordTurn({ ms: Date.now() - started, tools: team.toolCalls || 0, model: 'team' })
@@ -839,7 +841,7 @@ export async function runTurn(userText, ctx, image) {
       reply = checked
     }
     keepPlan(ctx.plan)
-    if (image) userMsg.content = `${userText} [צורפה תמונה]`
+    if (images.length) userMsg.content = `${userText} ${images.length > 1 ? `[צורפו ${images.length} תמונות]` : '[צורפה תמונה]'}`
     for (const m of state.history) {
       if (m.role === 'tool' && Array.isArray(m.content)) m.content = m.content.find((p) => p.type === 'text')?.text || 'צילום מסך'
     }

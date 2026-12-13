@@ -11,7 +11,7 @@ import { startJob, stopJobs, jobsText, listJobs, interruptedJobs } from './jobs.
 import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
 import * as inflight from './inflight.js'
-import { prepare, speak, speakMp3, transcribeAudio, canHear } from './media.js'
+import { prepare, preparePhotos, speak, speakMp3, transcribeAudio, canHear } from './media.js'
 import { prepareWhatsAppSpeech, deliverWhatsAppSpeech } from './whatsapp-speech.js'
 import { setLocation, isLiveUpdate } from './location.js'
 import { createOutbox } from './outbox.js'
@@ -373,15 +373,17 @@ const wa = await startWhatsApp(async (m) => {
   // The durable receipt: saved before the message is handed to the queue, and only then out of the in-flight list.
   save()
   m.receipt?.()
-  // Messages he writes in a row are answered once, together (src/burst.js). Photos, voice notes and late messages
-  // are answered alone. The other messages of a joined turn are settled when it starts.
+  // Messages he writes in a row are answered once, together (src/burst.js), and so are photos sent in a row (pages
+  // of one worksheet), up to 5. Voice notes, files and late messages are answered alone. The other messages of a
+  // joined turn are settled when it starts.
   let joined = []
   const settle = (how) => {
     for (const id of [msgId, ...joined]) state.inbox = inbox.answered(state.inbox || [], id, how)
     save()
   }
   // What a swipe-reply answers, or that it was forwarded, goes in front as a note (src/reply-context.js).
-  const item = burst.add({ text: withReplyContext(text, m), msgId, group: epoch, joinable: Boolean(text) && !m.hasMedia && !m.location && !(m.lateSeconds > LATE_NOTE) })
+  const photo = Boolean(m.photo && m.hasMedia)
+  const item = burst.add({ text: withReplyContext(text, m), msgId, group: epoch, photo, getMedia: m.getMedia, joinable: (photo || (Boolean(text) && !m.hasMedia)) && !m.location && !(m.lateSeconds > LATE_NOTE) })
   queue = queue.then(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
@@ -404,7 +406,9 @@ const wa = await startWhatsApp(async (m) => {
     const work = workReaction({ mode: config.whatsappWorkReaction, react: (emoji) => wa.react(state.owner.jid, m.key, emoji) })
     const react = (emoji) => (work.yield(), (reacted = true), wa.react(state.owner.jid, m.key, emoji))
     try {
-      const input = await prepare({ text: turnText, media: await m.getMedia() })
+      // Photos joined with other messages: every photo of the turn, in the order he sent them.
+      const photos = group.length > 1 ? group.filter((g) => g.photo) : []
+      const input = photos.length ? preparePhotos(turnText, await Promise.all(photos.map((g) => g.getMedia().catch(() => null)))) : await prepare({ text: turnText, media: await m.getMedia() })
       // Written while the assistant was off: the model should know it is answering late, since "now" may have moved on.
       if (m.lateSeconds > LATE_NOTE) input.text = `[ההודעה הזאת נכתבה לפני ${Math.round(m.lateSeconds / 60)} דקות, כשהיית כבוי. אתה עונה עליה באיחור - אמור זאת בקצרה, ובדוק אם היא עדיין רלוונטית.]\n${input.text}`
       const wantsVoice = input.voice || state.voiceMode === 'always'
