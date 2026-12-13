@@ -565,8 +565,10 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
     // When the current connection opened, or 0 while disconnected.
     connectedSince: () => (ready ? openedAt : 0),
     // "recording audio..." when the answer will be a voice note, as a person would show.
-    typing(jid, { voice = false } = {}) {
-      if (ready) sock.sendPresenceUpdate(voice ? 'recording' : 'composing', target(jid)).catch(() => {})
+    // stop: the turn is over; "typing..." comes off at once instead of lingering after an answer that was only an
+    // emoji, a stop or a silent failure.
+    typing(jid, { voice = false, stop = false } = {}) {
+      if (ready) sock.sendPresenceUpdate(stop ? 'paused' : voice ? 'recording' : 'composing', target(jid)).catch(() => {})
     },
     // On-demand group history for the homework lookback. The phone must be online. Times out and returns
     // what arrived; never throws into the caller. Messages land through messaging-history.set.

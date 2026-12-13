@@ -490,6 +490,7 @@ const wa = await startWhatsApp(async (m) => {
       }
     } finally {
       clearInterval(typing)
+      if (!answered) wa.typing(state.owner.jid, { stop: true })
       // An emoji the model chose as its answer stays. After an error the thinking face just comes off.
       if (!reacted) work.finish(answered)
     }
