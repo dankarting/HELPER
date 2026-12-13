@@ -406,7 +406,9 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
         const location = pin && Number.isFinite(pin.degreesLatitude) && Number.isFinite(pin.degreesLongitude)
           ? { lat: pin.degreesLatitude, lng: pin.degreesLongitude, name: pin.name || '', address: pin.address || '', live: Boolean(content.liveLocationMessage || pin.isLive) }
           : null
-        const part = content?.imageMessage || content?.audioMessage || content?.documentMessage
+        // A video under the size limit is downloaded and looked at (src/video-look.js); a bigger one is read by its caption.
+        const clip = content?.videoMessage || content?.ptvMessage
+        const part = content?.imageMessage || content?.audioMessage || content?.documentMessage || (clip && !sent.has(id) && Number(clip.fileLength || 0) <= MAX_MEDIA ? clip : undefined)
         // He edited a message he sent a moment ago (WhatsApp allows it for 15 minutes): the corrected text comes in as
         // a message of its own, marked as a correction (src/reply-context.js). Before, the edit was dropped.
         const editedText = readEdit(content, { editType: proto.Message.ProtocolMessage.Type.MESSAGE_EDIT, normalize: normalizeMessageContent, ours: (id) => sent.has(id), textOf: textOfContent })
@@ -446,7 +448,7 @@ export async function startWhatsApp(onMessage, onReady = () => {}, groupHooks = 
           if (!part) return null
           if (Number(part.fileLength) > MAX_MEDIA) throw new Error('הקובץ גדול מדי (מעל 15MB)')
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
-          return { kind: content.imageMessage ? 'image' : content.audioMessage ? 'audio' : 'file', buffer, mime: part.mimetype || '', name: part.fileName || '' }
+          return { kind: content.imageMessage ? 'image' : content.audioMessage ? 'audio' : part === clip ? 'video' : 'file', buffer, mime: part.mimetype || '', name: part.fileName || '', gif: Boolean(clip?.gifPlayback) }
         }
         // A swipe-reply keeps what it answers; a forward is marked as someone else's words (src/reply-context.js).
         run({ ...base(), text, getMedia, hasMedia: Boolean(part), ...(location && { location }), ...readContext(content), ...(editedText && { edited: true }) })

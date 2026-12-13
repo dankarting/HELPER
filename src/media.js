@@ -4,6 +4,7 @@ import { config } from './config.js'
 import { edgeInstalled, synthesizeSpeech, ttsProvider, voiceFor } from './tts.js'
 import { MAX_WHATSAPP_SPEECH } from './whatsapp-speech.js'
 import { xlsxText, pptxText } from './office-text.js'
+import { lookAtVideo } from './video-look.js'
 
 const TEXT_FILE = /\.(txt|md|csv|json|xml|html?|css|jsx?|tsx?|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|ps1|ya?ml|ini|log)$/i
 
@@ -209,6 +210,8 @@ export async function prepare({ text, media }) {
   // a spoken message, so the answer stays in writing.
   if (media.kind === 'file' && (/^audio\//i.test(media.mime || '') || /\.(?:m4a|mp3|ogg|opus|wav|aac)$/i.test(media.name || '')))
     return { text: `${text ? `${text}\n` : ''}[קובץ שמע "${media.name}", תמלול] ${await transcribe({ ...media, mime: /^audio\//i.test(media.mime || '') ? media.mime : AUDIO_EXT[String(media.name).split('.').pop().toLowerCase()] })}` }
+  // A video: one frame to look at and what is said in it. Without ffmpeg, only what he wrote with it.
+  if (media.kind === 'video') return seeVideo(text, words, media)
   if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[הודעה קולית, תמלול] ${await transcribe(media)}`, voice: true }
   // A photo sent as a file (to keep its quality) is still a photo. A very large one is more than the model takes.
   const photoFile = media.kind === 'file' && (/^image\/(?:jpe?g|png|webp|gif)$/i.test(media.mime || '') || /\.(?:jpe?g|png|webp)$/i.test(media.name || ''))
@@ -221,3 +224,16 @@ export async function prepare({ text, media }) {
   if (content !== null) return { text: `${text}\n\n[קובץ מצורף: ${media.name}]\n${content.slice(0, MAX_FILE_TEXT) || '(לא נמצא טקסט בקובץ - ייתכן שהוא סרוק כתמונה)'}`.trim() }
   return { text: `${text}\n\n[המשתמש שלח קובץ "${media.name}" מסוג ${media.mime}, אבל אין לך אפשרות לקרוא סוג כזה. אמור לו את זה.]`.trim() }
 }
+
+async function seeVideo(text, words, media, look = lookAtVideo) {
+  const what = media.gif ? 'GIF' : 'סרטון'
+  const seen = await look(media.buffer).catch((e) => (console.log(`[video] ${e.message}`), null))
+  if (!seen?.frame && !seen?.audio)
+    return { text: `${text ? `${text}\n` : ''}[הוא שלח ${what}. אין לך איך לצפות בו, רק לקרוא מה שכתב איתו]`.trim() }
+  const spoken = seen.audio && !media.gif ? await transcribe({ buffer: seen.audio, mime: 'audio/ogg' }).catch(() => '') : ''
+  const note = `[הוא שלח ${what}. ${seen.frame ? 'מצורפת תמונה אחת מתוכו, לא כל הסרטון, אז אל תתאר מה קורה בו מעבר למה שרואים בה' : 'לא הצלחתי להוציא ממנו תמונה'}${spoken ? '. מתחת: מה שנשמע בו' : ''}]`
+  const lines = [text, note, spoken && `[נשמע בסרטון, תמלול] ${spoken.slice(0, MAX_FILE_TEXT)}`, !words && `מה יש ב${what === 'GIF' ? 'GIF' : 'סרטון'}?`].filter(Boolean)
+  return { text: lines.join('\n'), ...(seen.frame && { image: `data:image/jpeg;base64,${seen.frame.toString('base64')}` }) }
+}
+export const seeVideoForTest = seeVideo
+
