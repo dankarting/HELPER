@@ -38,6 +38,7 @@ import { calendarOn, listEvents } from './calendar.js'
 import { getDay } from './day.js'
 import { backupTick } from './backup.js'
 import { humanError } from './style.js'
+import { isNudge, progressLine } from './nudge.js'
 import { line } from './voice-lines.js'
 import { takeProactiveSlot } from './metrics.js'
 import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand } from './notice-learning.js'
@@ -366,6 +367,9 @@ const wa = await startWhatsApp(async (m) => {
   // "תדליק את האורות": no model and no queue, the light comes on while the turn before it may still be thinking.
   const quick = m.forwarded ? null : await fastCommand(text)
   if (quick) return wa.send(state.owner.jid, quick.reply)
+  // "נו?" / "מה קורה?" while his answer is being worked on: where it stands, at once, instead of a second answer
+  // after the first (src/nudge.js). A swipe-reply, a file or a forward is a message of its own and goes on.
+  if (activeTurn && !m.hasMedia && !m.quoted && !m.forwarded && !m.location && isNudge(text)) return wa.send(state.owner.jid, progressLine(activeTurn))
   const epoch = stopEpoch
   // From here the message waits for the model. It is logged, and a watchdog speaks up if no answer leaves.
   const msgId = m.key?.id
@@ -395,7 +399,7 @@ const wa = await startWhatsApp(async (m) => {
     const turnText = joinTexts(group)
     const ac = new AbortController()
     let finish
-    activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId, ids: [msgId, ...joined] }
+    activeTurn = { ac, done: new Promise((r) => (finish = r)), msgId, ids: [msgId, ...joined], started: Date.now(), step: null }
     wa.typing(state.owner.jid)
     // A long turn (search, several pages) outlasts one typing indicator. Once the answer is known to be spoken,
     // it shows "recording" instead.
@@ -437,7 +441,7 @@ const wa = await startWhatsApp(async (m) => {
       }
       // Sending in the owner's name is offered only here, in his own WhatsApp chat, never to scheduled runs or the bridge.
       // messageId is the agent-team dedup key. msgId is the existing team conductor key. Both stay.
-      let reply = await runTurn(input.text, { source: 'whatsapp', spokenReply, confirm, sendMedia, say, react, sendAs: wa.sendAs, findContact: wa.findContact, signal: ac.signal, background, msgId, messageId: m.key?.id || m.id }, input.image)
+      let reply = await runTurn(input.text, { source: 'whatsapp', spokenReply, confirm, sendMedia, say, react, sendAs: wa.sendAs, findContact: wa.findContact, signal: ac.signal, onStep: (name) => activeTurn?.ac === ac && (activeTurn.step = { name, at: Date.now() }), background, msgId, messageId: m.key?.id || m.id }, input.image)
       // Every message gets an answer. Nothing came back and no emoji was chosen as the answer: one short question.
       if ((!reply?.trim() || /^SKIP\b/.test(reply.trim())) && !reacted) {
         console.log('[agent] the model returned no answer; asking him instead of staying silent')

@@ -721,6 +721,10 @@ async function work(messages, ctx, scaffold) {
         console.log(`[loop-guard] ${name} blocked`)
         return { role: 'tool', tool_call_id: c.id, content: `לא הורץ. ${why}` }
       }
+      // What the turn is doing right now, for a "נו?" he sends while he waits (src/nudge.js).
+      try {
+        ctx.onStep?.(name)
+      } catch {}
       const msg = await runCall(c, tools, ctx)
       // Stuck (the last lookups added nothing new): the result carries a pause to think, as a person would take.
       const pause = guard.after(name, args, typeof msg.content === 'string' ? msg.content : msg.content?.[0]?.text, lookup)
