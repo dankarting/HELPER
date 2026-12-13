@@ -92,7 +92,7 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const plan = leavePlan({ start, minutes, now, reminders: state.reminders, uid })
       if (!plan) continue
       const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ל${e.title}, בערך ${minutes} דק' נסיעה ברכב.`
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line })
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ל${e.title} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, until: start.toISOString() })
       save()
       lines.push(line)
     } catch {}
@@ -133,3 +133,6 @@ export async function dayPrep(now = new Date(), deps = {}) {
   save()
   return prepareDay(now, deps, 0)
 }
+
+// A leave reminder that is due only after its event began is no use any more (server was down): dropped, not sent.
+export const staleLeave = (r, now = Date.now()) => !!(config.prepSkipLate && r.prep && r.until && Date.parse(r.until) <= now)

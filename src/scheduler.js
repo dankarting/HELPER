@@ -18,7 +18,7 @@ import { openGaps, clearGaps, proposeSkill } from './skills.js'
 import { learnerBackend, research } from './learner.js'
 import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
 import { phoneEnabled, phoneKeepAlive } from './phone.js'
-import { eveningPrep, dayPrep } from './prep.js'
+import { eveningPrep, dayPrep, staleLeave } from './prep.js'
 import { nightlyReview } from './self-learn.js'
 import { mayReachOut, markReachedOut, takeDueLoop, followUpPrompt, checkInContext } from './proactive.js'
 import * as schoolwork from './schoolwork.js'
@@ -62,6 +62,7 @@ async function reminders(notify) {
     // in one save. A crash can no longer leave a reminder that fires again.
     if (STEP[r.repeat]) r.at = nextOccurrence(r.at, r.repeat, now)
     else state.reminders = state.reminders.filter((x) => x !== r)
+    if (staleLeave(r, now)) { console.log(`[reminders] dropped late leave reminder #${r.id}`); continue }
     // Missed while the computer was off: still delivered, and marked as late.
     const late = lateNote(was, now, LATE_AFTER)
     await notify(`⏰ *תזכורת${late}:* ${r.text}`, true, `reminder:${r.id}:${was}`)
@@ -534,4 +535,4 @@ export function startScheduler(notify, runTask = async () => '', monitoring = { 
 }
 
 // Exposed for the self-tests only.
-export const _test = { followUps, checkIn, JOBS, homework, webtopUpdates }
+export const _test = { followUps, checkIn, JOBS, homework, webtopUpdates, reminders }

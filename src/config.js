@@ -120,6 +120,9 @@ const build = () => ({
   // PREP_DAY=off: no daytime look. On, every 3 hours from 08:00 to 20:00 it sets leave reminders for events added to
   // today's calendar after the morning run, or on days the morning message is off (src/prep.js dayPrep).
   prepDay: env('PREP_DAY', 'on').toLowerCase() !== 'off',
+  // PREP_SKIP_LATE=off: a leave reminder that could not ring before its event began (server down) still arrives late.
+  // On, it is dropped quietly, since "leave by 15:25" at 16:30 only confuses.
+  prepSkipLate: env('PREP_SKIP_LATE', 'on').toLowerCase() !== 'off',
   anticipate: env('ANTICIPATE', 'on').toLowerCase() !== 'off',
   // The finishing rules (persona 3.1 and 3.2): define done, right source, check the source proves the exact claim,
   // say what is still unknown; and break an unfamiliar task into small checkable steps. FINISH_RULES=off takes them out.

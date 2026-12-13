@@ -56,6 +56,7 @@ const events = [
 let lines = await prepareDay(now, { fetchFn, events })
 ok(lines.length === 1 && lines[0].includes('15:20') && lines[0].includes('אימון קארטינג') && lines[0].includes("25 דק'"), `one line for the event with a place: ${lines[0]}`)
 ok(state.reminders.length === 1 && state.reminders[0].prep === 'a' && state.reminders[0].text.includes('15:25'), 'one reminder, marked as prep, says when to leave')
+ok(Date.parse(state.reminders[0].until) === at(16).getTime(), 'it knows when the event starts')
 ok(calls.every((u) => /^https:\/\/(nominatim\.openstreetmap\.org|router\.project-osrm\.org|geocoding-api\.open-meteo\.com|api\.open-meteo\.com)\//.test(u)), 'only the free public map and weather services')
 ok(!calls.some((u) => u.includes('nowhere') && u.includes('osrm')), 'an unknown place gets no route')
 lines = await prepareDay(now, { fetchFn, events })
@@ -102,6 +103,30 @@ config.prepEvening = ''
 state.prepEvening = ''
 ok((await eveningPrep(at(21, 30), { fetchFn: async () => assert.fail('off'), events: tomorrow })).length === 0, 'PREP_EVENING=off: no evening run')
 config.prepEvening = '21:00'
+
+// A leave reminder that could only ring after its event began is dropped, not sent late (PREP_SKIP_LATE).
+{
+  const { _test } = await import('./scheduler.js')
+  const sent = []
+  const notify = async (t) => { sent.push(t) }
+  const past = new Date(Date.now() - 3600_000).toISOString()
+  const later = new Date(Date.now() + 3600_000).toISOString()
+  state.reminders = [
+    { id: 'L1', text: 'כדאי לצאת עד 15:25 לאימון', at: past, repeat: 'none', prep: 'e1', until: new Date(Date.now() - 600_000).toISOString() },
+    { id: 'L2', text: 'כדאי לצאת עד 17:00 לפגישה', at: past, repeat: 'none', prep: 'e2', until: later },
+    { id: 'U1', text: 'לקנות חלב', at: past, repeat: 'none' },
+  ]
+  await _test.reminders(notify)
+  ok(sent.length === 2 && !sent.some((t) => t.includes('15:25')) && sent.some((t) => t.includes('17:00')) && sent.some((t) => t.includes('חלב')), `the event already began: dropped; the others still arrive: ${sent.length}`)
+  ok(state.reminders.length === 0, 'all three are gone from the list')
+  config.prepSkipLate = false
+  sent.length = 0
+  state.reminders = [{ id: 'L3', text: 'כדאי לצאת עד 15:25 לאימון', at: past, repeat: 'none', prep: 'e3', until: new Date(Date.now() - 600_000).toISOString() }]
+  await _test.reminders(notify)
+  ok(sent.length === 1 && sent[0].includes('באיחור'), 'PREP_SKIP_LATE=off: it still arrives, marked late')
+  config.prepSkipLate = true
+  state.reminders = []
+}
 
 // The daytime look (dayPrep): an event added after the morning run still gets its reminder.
 state.reminders = []
