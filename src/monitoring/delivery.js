@@ -28,8 +28,15 @@ const FIRST_BRIEF_LATE_MIN = 180
 
 // When the morning brief goes out, in minutes after midnight, or null when nothing is set.
 // DAILY_BRIEF_TIME inside quiet hours waits for them to end: max(DAILY_BRIEF_TIME, QUIET_HOURS.end).
+// The time the brief is set for: what he set from WhatsApp ("סיכום הבוקר ב-7:30", '' = he turned it off) wins over
+// DAILY_BRIEF_TIME. See src/brief-command.js.
+export function briefTimeSetting() {
+  const own = load().brief?.time
+  return typeof own === 'string' ? own : config.briefTime
+}
+
 export function briefMinutes() {
-  const brief = minutes(config.briefTime)
+  const brief = minutes(briefTimeSetting())
   const q = config.quiet
   if (brief === null) return q ? q.to : null
   if (!q) return brief
@@ -218,7 +225,8 @@ export function createDelivery(deps) {
       persist()
       return false
     }
-    const day = await buildBrief()
+    // Turned off, the "only today" message is not sent; quiet hours still end with the night's held items, if any.
+    const day = config.briefOnlyToday && !briefTimeSetting() ? '' : await buildBrief()
     s.brief.lastDate = today
     // The morning news, when it is set for about the same time, rides in the same message (deps.news, src/scheduler.js).
     const news = deps.news ? await Promise.resolve(deps.news()).catch((e) => (console.log(`[news] ${e.message}`), '')) : ''

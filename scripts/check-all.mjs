@@ -39,6 +39,7 @@ const TESTS = [
   'src/desktop-vault-leak-selftest.js',
   'src/pc-admin-selftest.js',
   'src/monitoring/selftest.js',
+  'src/brief-command-selftest.js',
   'src/pc-bridge-selftest.js',
   'src/face-selftest.js',
   'src/webtop-selftest.js',

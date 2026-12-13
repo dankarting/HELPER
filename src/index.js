@@ -42,6 +42,7 @@ import { isNudge, progressLine } from './nudge.js'
 import { spokenAgo } from './when-text.js'
 import { line } from './voice-lines.js'
 import { takeProactiveSlot } from './metrics.js'
+import { parseBriefCommand, runBriefCommand } from './brief-command.js'
 import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand } from './notice-learning.js'
 import { parsePhoneMessage, handlePhoneCommand, phoneEnabled, phoneStatus } from './phone.js'
 import { doctorReport, parseDoctor } from './doctor.js'
@@ -163,6 +164,7 @@ const HELP = `*פקודות*
 /model strong - עובר למודל החזק, /model default חוזר
 /unpair - מנתק את הצ'אט הזה
 /help - ההודעה הזאת
+סיכום הבוקר ב-7:30 - משנה את שעת הודעת הבוקר. "תפסיק את סיכום הבוקר" מכבה, "תחזיר את סיכום הבוקר" מחזיר
 מה אתה שולח לי - אילו הודעות יזומות נשלחות. "תפסיק לשלוח לי חדשות" משתיק, "תחזור לשלוח לי חדשות" מחזיר
 צמד טלפון <פורט> <קוד> - צימוד חד-פעמי לניפוי אלחוטי
 חבר טלפון <פורט> - חיבור לפורט של ניפוי אלחוטי. אחר כך העוזר עובר לפורט 5555 עד אתחול, גם בנתונים סלולריים
@@ -281,6 +283,9 @@ const wa = await startWhatsApp(async (m) => {
   // "תפסיק לשלוח לי חדשות" / "תחזור לשלוח..." / "מה אתה שולח לי": one reply, no model.
   const noticeCmd = parseNoticeCommand(text)
   if (noticeCmd) return wa.send(state.owner.jid, runNoticeCommand(noticeCmd))
+  // "תעביר את סיכום הבוקר ל-7:30" / "תפסיק את סיכום הבוקר" / "מתי סיכום הבוקר": one reply, no model.
+  const briefCmd = parseBriefCommand(text)
+  if (briefCmd) return wa.send(state.owner.jid, runBriefCommand(briefCmd))
   // A shared location is saved, no model involved. A bare 📍 gets a 📍 back; updates of a live location get nothing.
   // With a comment ("תזמין לכאן פיצה") the message goes on to the model, which now sees the new location.
   if (m.location) {

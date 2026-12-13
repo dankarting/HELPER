@@ -7,7 +7,7 @@ import { llm } from '../llm.js'
 import { load, persist, iso } from './state.js'
 import { localFilter, classify } from './filter.js'
 import { decide } from './urgency.js'
-import { createDelivery, sourceLabel, briefMinutes } from './delivery.js'
+import { createDelivery, sourceLabel, briefMinutes, briefTimeSetting } from './delivery.js'
 import { firstSight } from './intake.js'
 import * as registry from './registry.js'
 
@@ -136,7 +136,7 @@ export function createMonitoring(deps) {
     const overrides = registry.activeOverrides(now())
     if (overrides.length) lines.push('', 'Overrides פעילים:', ...overrides.map((o) => `- ${o.kind}:${o.name}=${o.mode}${o.until ? ` (עד ${o.until})` : ''}${o.from === 'env' ? ' [env]' : ''}`))
     const at = briefMinutes()
-    lines.push('', at === null ? 'בריף בוקר: כבוי' : `בריף בוקר: ${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}${config.briefTime && at !== Number(config.briefTime.split(':')[0]) * 60 + Number(config.briefTime.split(':')[1]) ? ` (${config.briefTime} נדחה לסוף שעות השקט)` : ''}`)
+    lines.push('', at === null ? 'בריף בוקר: כבוי' : `בריף בוקר: ${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}${briefTimeSetting() && at !== Number(briefTimeSetting().split(':')[0]) * 60 + Number(briefTimeSetting().split(':')[1]) ? ` (${briefTimeSetting()} נדחה לסוף שעות השקט)` : ''}`)
     const s = load()
     if (s.pending.length) lines.push(`הודעות שממתינות לשליחה: ${s.pending.length}`)
     return lines.join('\n')
