@@ -14,6 +14,7 @@ import { line } from './voice-lines.js'
 import { recordTurn } from './metrics.js'
 import { activeTools, allTools, toolDefs, domainIsOn } from './tools.js'
 import { pickDomains, routingText, menuLine, domainOf } from './domains.js'
+import { withoutNotes } from './reply-context.js'
 import { canSpeak } from './media.js'
 import { spokenReplySystem } from './whatsapp-speech.js'
 import { vmEnabled } from './vm.js'
@@ -642,7 +643,7 @@ async function work(messages, ctx, scaffold) {
   // A short follow-up ("תמשיך", "טוב תעשה את זה") says nothing about its subject, so memory and lessons are looked
   // up by what the conversation is about: his last messages and the last answer, as routing reads them.
   // A note the bridge puts in front of a spoken or app message ("[שיחה קולית דרך ...]") is not his words.
-  const said = query.replace(/^\[[^\]\n]*\]\n/, '')
+  const said = withoutNotes(query)
   const recall = tokens(said).length <= 3 ? routingText(messages, ctx.plan?.goal || '') : said
   // What the compressor keeps facts for (src/tool-compress.js).
   ctx.query = recall

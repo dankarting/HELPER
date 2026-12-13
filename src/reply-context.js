@@ -63,3 +63,8 @@ export function withReplyContext(text, { quoted: raw, quotedMine, forwarded, edi
   if (!notes.length) return text
   return `[${notes.join('. ')}]\n${text}`
 }
+
+// His own words, without the bracketed note lines put in front of them (a reply, a forward, an edit, a late
+// message, a call bridge). Several can stack, so all leading ones go.
+export const withoutNotes = (text) => String(text ?? '').replace(/^(?:\[[^\]\n]*\]\n)+/, '')
+

@@ -1,5 +1,5 @@
 // node src/reply-context-selftest.js: a swipe-reply keeps what it answers, a forward is marked as not his words.
-import { readContext, readEdit, readRevoke, withReplyContext } from './reply-context.js'
+import { readContext, readEdit, readRevoke, withReplyContext, withoutNotes } from './reply-context.js'
 
 let passed = 0
 let failed = 0
@@ -69,6 +69,12 @@ const captioned = await prepare({ text: withReplyContext('כמה זה עולה?'
 ok(captioned.text.endsWith('כמה זה עולה?') && !captioned.text.includes('מה יש בתמונה'), 'a caption is kept as is')
 ok((await prepare({ text: '', media: img })).text === 'מה יש בתמונה?', 'a plain photo is unchanged')
 fs.rmSync(tmp, { recursive: true, force: true })
+
+// Stacked notes (a late message that also quotes one) all come off before memory is searched.
+ok(withoutNotes('[נכתבה לפני 12 דקות]\n[הוא ענה על: "x"]\nמה עם הפגישה') === 'מה עם הפגישה', 'stacked note lines all come off')
+ok(withoutNotes('מה עם [זה]') === 'מה עם [זה]', 'brackets inside his words stay')
+ok(withoutNotes('[רק הערה]') === '[רק הערה]', 'a bracket line with no newline is his own text')
+
 
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
