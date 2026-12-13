@@ -73,6 +73,10 @@ function guardPass(text, { first, last }) {
     .replace(ASK_HAAM, '$1')
     .replace(SUCCESS, '$1')
     .replace(IN_SUM, '$1')
+    // Written-Hebrew connectors nobody says in a chat, in the words people use.
+    .replace(/(?<![א-ת])אני (?:מצטער|מצטערת|מתנצל|מתנצלת),? אך(?![א-ת])/gu, 'סליחה, אבל')
+    .replace(/(?<![א-ת])במידה ו(?=[א-ת])/gu, 'אם ')
+    .replace(/(?<![א-ת])על מנת (?=[לש][א-ת])/gu, 'כדי ')
   if (first) {
     out = out.replace(EXTRA_OPENER, '')
     const cut = out.replace(REPEAT_BACK, '')
