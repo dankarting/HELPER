@@ -331,10 +331,19 @@ const wa = await startWhatsApp(async (m) => {
   // stays open, instead of a "?" cancelling it.
   if (pendingConfirm && pendingQuestion && !m.hasMedia && !m.quoted && !parseAnswer(text) && isNudge(text))
     return wa.send(state.owner.jid, `מחכה לתשובה שלך על זה:\n${pendingQuestion}`)
+  // A voice note while the question waits is heard first, so a "כן" said aloud answers it instead of cancelling it.
+  // Only a short one: a longer voice note is a new message, as before.
+  let spoken = ''
+  if (pendingConfirm && !text && m.hasMedia && !m.photo && !m.quotedMedia && !m.forwarded && canHear()) {
+    const media = await m.getMedia().catch(() => null)
+    if (media) m.getMedia = async () => media
+    if (media?.kind === 'audio') spoken = (await transcribeAudio(media.buffer, media.mime || 'audio/ogg').catch(() => '')).trim()
+    if (spoken.length > 30) spoken = ''
+  }
   if (pendingConfirm) {
     const resolve = pendingConfirm
     pendingConfirm = null
-    const answer = parseAnswer(text)
+    const answer = parseAnswer(text || spoken)
     resolve(answer === 'always' ? 'always' : answer === 'yes')
     // "לא" just cancels. Anything else cancels too, and is then answered as the new message it is, since with
     // tasks in the background he may be talking about something else.
