@@ -151,7 +151,9 @@ const steps3 = (statuses) => ['לחפש בזאפ', 'לבדוק 3 חנויות', 
   await runTurn('תמצא ותשווה', { source: 'whatsapp', confirm: async () => true })
   ok(requests.length === 41, `with a plan: 40 steps and a closing answer (${requests.length})`)
   ok(/your plan, as it stands/.test(lastOf(requests.at(-1))) && /Say which steps are still open/.test(lastOf(requests.at(-1))), 'out of steps, the closing answer is told what is still open')
-  ok(state.plan, 'and the unfinished plan is kept')
+  // The open part is handed to a long mission (src/carry-on.js); with CARRY_ON=off the plan stays for "תמשיך".
+  ok(state.plan || state.missions?.some((m) => m.goal === 'g' && m.status === 'running'), 'and the unfinished plan is kept, or handed to a long mission')
+  state.missions = []
   resetHistory()
 }
 

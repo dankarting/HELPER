@@ -36,6 +36,7 @@ import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planTe
 import { proactiveRules, loopsBlock, noteUserMessage, returnBlock } from './proactive.js'
 import { missionsBlock } from './missions.js'
 import { needsCrossCheck, CROSS_NUDGE, SOURCE_TOOLS, hostOf } from './cross-check.js'
+import { shouldCarryOn, carryOn, CARRY_ON_NOTE } from './carry-on.js'
 import { sentNotesBlock } from './sent-notes.js'
 import { checkLinks } from './links.js'
 import { conduct } from './team/conductor.js'
@@ -788,10 +789,18 @@ async function closingAnswer(messages, ctx = {}, scaffold = new Set()) {
     .map((m) => (m.role === 'tool' ? `[tool result] ${textOf(m.content).slice(0, 900)}` : `[your note] ${m.content}`))
   const plan = ctx.plan?.steps?.length ? `[your plan, as it stands]\n${planText(ctx.plan)}\nSay which steps are still open.` : ''
   const findings = [plan, ...notes].filter(Boolean).join('\n\n')
+  // Out of steps with a plan still open: the rest goes on as a long mission (src/carry-on.js), and the plan here is
+  // handed over to it, so "תמשיך" does not start the same work twice.
+  const carried = shouldCarryOn(ctx) ? carryOn(ctx, withoutNotes(question), findings) : null
+  if (carried) {
+    ctx.plan = null
+    ctx.carriedOn = carried.id
+    console.log(`[carry-on] mission ${carried.id}: ${carried.title}`)
+  }
   const msg = await llm(
     [
       { role: 'system', content: spokenReplySystem(ctx.isolated ? ctx.systemPrompt : systemPrompt(undefined, '', '', config.routing ? ctx.domains : undefined, ctx.source === 'task' || ctx.source === 'job'), ctx) },
-      { role: 'user', content: `${question}\n\n---\n${ctx.loopStopped ? 'You kept looking but the last checks added nothing new, so the looking stops here. Answer the user now from what you found, with links where you have them, and say plainly what is still missing. If what is missing is something only he knows, end with ONE short question about it.' : 'You already looked into this and are out of tool calls. Below is everything you found. Answer the user now from it, with links where you have them, and say plainly what you could not check.'} Do not call tools.\n\n${findings}` },
+      { role: 'user', content: `${question}\n\n---\n${ctx.loopStopped ? 'You kept looking but the last checks added nothing new, so the looking stops here. Answer the user now from what you found, with links where you have them, and say plainly what is still missing. If what is missing is something only he knows, end with ONE short question about it.' : 'You already looked into this and are out of tool calls. Below is everything you found. Answer the user now from it, with links where you have them, and say plainly what you could not check.'}${carried ? ` ${CARRY_ON_NOTE[config.llm.light ? 'en' : 'he']}` : ''} Do not call tools.\n\n${findings}` },
     ],
     null,
     turnModel(ctx),
