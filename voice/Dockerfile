@@ -30,7 +30,7 @@ for old, new in repls:
 p.write_text(t)
 print("patched", p, "for scribe_v3_live realtime")
 PY
-COPY agent.py edge_pcm.py fish_pcm.py ./
+COPY agent.py edge_pcm.py fish_pcm.py speak_text.py ./
 RUN python -m py_compile agent.py edge_pcm.py fish_pcm.py \
  && python -c "from livekit.plugins import silero, groq, elevenlabs; silero.VAD.load(force_cpu=True); print('vad ok', groq.__name__, elevenlabs.__name__)"
 ENV PYTHONUNBUFFERED=1

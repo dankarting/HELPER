@@ -213,6 +213,7 @@ try {
   const { config } = await import('./config.js')
   check('new feature is off by default', () => assert.equal(config.whatsappSpokenReplies, false))
   const { speak, spokenText } = await import('./media.js')
+  const { sayable } = await import('./speech-text.js')
   const { setEdgeExec } = await import('./tts.js')
   const edgeCalls = []
   setEdgeExec(async (cmd, args) => {
@@ -227,11 +228,13 @@ try {
   config.elevenlabs.voiceId = 'unchanged-test-voice'
   config.elevenlabs.ttsModel = 'unchanged-test-model'
   await speak(plain, { prepared: true })
-  check('prepared TTS uses Edge by default and keeps the exact text, even when an ElevenLabs key is set', () => {
+  check('prepared TTS uses Edge by default and keeps every fact, said in words, even when an ElevenLabs key is set', () => {
     assert.equal(calls.length, 0)
     const spoken = edgeCalls.find((c) => c.cmd === 'edge-tts')
     assert.ok(spoken)
-    assert.equal(spoken.args[spoken.args.indexOf('--text') + 1], plain)
+    // Dates, times and money are said in words (src/speech-text.js); the numbers themselves stay the same.
+    assert.equal(spoken.args[spoken.args.indexOf('--text') + 1], sayable(plain))
+    assert.ok(/14 ביולי 2027/.test(sayable(plain)) && /שבע וארבעים בערב/.test(sayable(plain)) && /1234\.50 שקל/.test(sayable(plain)))
     assert.equal(spoken.args[spoken.args.indexOf('--voice') + 1], 'he-IL-HilaNeural')
     const ff = edgeCalls.find((c) => c.cmd === 'ffmpeg')
     assert.ok(ff.args.includes('48000') && ff.args.includes('libopus') && ff.args.includes('ogg'))
@@ -249,10 +252,10 @@ try {
     const said = spokenText(long)
     assert.ok(said.length <= 1500 && said.length > 750 && said.endsWith('.'), said.slice(-40))
   })
-  check('money and percent are said in words', () => assert.equal(spokenText('עלה ₪50, אחר כך 1,200 ש"ח ו-$30, הנחה של 15%, 20€'), 'עלה 50 שקל, אחר כך 1,200 שקל ו-30 דולר, הנחה של 15 אחוז, 20 יורו'))
+  check('money and percent are said in words', () => assert.equal(spokenText('עלה ₪50, אחר כך 1,200 ש"ח ו-$30, הנחה של 15%, 20€'), 'עלה 50 שקל, אחר כך 1200 שקל ו-30 דולר, הנחה של 15 אחוז, 20 יורו'))
   check('abbreviations are said in full', () => assert.equal(spokenText('12 ק"מ ב-90 קמ"ש, 3 ק"ג תפוחים וכו\''), '12 קילומטר ב-90 קילומטר לשעה, 3 קילו תפוחים וכולי'))
   check('full dates are said as words', () => assert.equal(spokenText('הטיסה ב-13.12.2026 וחזרה ב-03/01/2027, גרסה 1.2.3, 10.11.20265'), 'הטיסה ב-13 בדצמבר 2026 וחזרה ב-3 בינואר 2027, גרסה 1.2.3, 10.11.20265'))
-  check('time ranges are said with עד', () => assert.equal(spokenText('משמרת 10:00-18:30, ואז 19:00 – 21:00'), 'משמרת 10:00 עד 18:30, ואז 19:00 עד 21:00'))
+  check('time ranges are said with עד', () => assert.equal(spokenText('משמרת 10:00-18:30, ואז 19:00 – 21:00'), 'משמרת עשר בבוקר עד שש וחצי בערב, ואז שבע עד תשע בערב'))
   check('math signs are said in words', () => assert.equal(spokenText('x² = √16 × 2, בערך 90°'), 'x בריבוע שווה שורש 16 כפול 2, בערך 90 מעלות'))
   const beforeFetch = calls.length
   const beforeEdge = edgeCalls.length
@@ -267,7 +270,7 @@ try {
   check('TTS_PROVIDER=elevenlabs still sends one exact bounded input, same voice/model, no extra settings', () => {
     assert.equal(calls.length, 1)
     assert.match(calls[0].url, /unchanged-test-voice\?output_format=opus_48000_32$/)
-    assert.deepEqual(calls[0].body, { text: plain, model_id: 'unchanged-test-model' })
+    assert.deepEqual(calls[0].body, { text: sayable(plain), model_id: 'unchanged-test-model' })
   })
   config.elevenlabs.apiKey = ''
   config.elevenlabs.voiceId = ''
@@ -277,7 +280,7 @@ try {
   process.env.TTS_PROVIDER = 'openai'
   await speak(plain, { prepared: true })
   check('compatible provider also receives exact text with original settings', () => {
-    assert.deepEqual(calls.at(-1).body, { model: 'existing-compatible-model', voice: 'existing-voice', input: plain, response_format: 'opus' })
+    assert.deepEqual(calls.at(-1).body, { model: 'existing-compatible-model', voice: 'existing-voice', input: sayable(plain), response_format: 'opus' })
   })
   delete process.env.TTS_PROVIDER
   const index = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8')

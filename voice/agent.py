@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover - the image installs it
     elevenlabs = None
 
 from edge_pcm import choose_voice, iter_pcm, pcm_frames, tts_provider
+from speak_text import speakable
 from fish_pcm import fish_configured, iter_fish_pcm, live_tts_provider
 
 HELPER = os.environ.get("HELPER_URL", "http://helper:3210").rstrip("/")
@@ -218,7 +219,8 @@ async def post_face(text: str, pcm: bytes):
 
 
 async def stream_frames(text: str):
-    line = " ".join(str(text or "").split()).strip()
+    # Times, phone numbers, money and abbreviations in words, as in voice notes (speak_text.py).
+    line = speakable(text)
     if not line:
         return
     voice, rate, _lang = choose_voice(line)

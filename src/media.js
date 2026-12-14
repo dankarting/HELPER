@@ -5,6 +5,7 @@ import { edgeInstalled, synthesizeSpeech, ttsProvider, voiceFor } from './tts.js
 import { MAX_WHATSAPP_SPEECH } from './whatsapp-speech.js'
 import { xlsxText, pptxText } from './office-text.js'
 import { lookAtVideo } from './video-look.js'
+import { sayable } from './speech-text.js'
 import { cleanHeard, readSegments, hearingOn, heardNotes, sttLanguage, hearingPrompt } from './hearing.js'
 
 const TEXT_FILE = /\.(txt|md|csv|json|xml|html?|css|jsx?|tsx?|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|ps1|ya?ml|ini|log)$/i
@@ -160,7 +161,6 @@ async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }, { 
 }
 
 const MAX_SPOKEN = 1500
-const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
 
 // What is worth saying aloud: no WhatsApp markup, and links replaced by a word.
 export const spokenText = (text) =>
@@ -173,19 +173,8 @@ export const spokenText = (text) =>
     .replace(/√/g, 'שורש ').replace(/²/g, ' בריבוע').replace(/³/g, ' בשלישית').replace(/π/g, 'פאי')
     .replace(/\s*≤\s*/g, ' קטן או שווה ל').replace(/\s*≥\s*/g, ' גדול או שווה ל').replace(/\s*≠\s*/g, ' שונה מ').replace(/\s*≈\s*/g, ' בערך ')
     .replace(/(\d)°/g, '$1 מעלות').replace(/ = /g, ' שווה ')
-    // Money and percent in words, so the voice says "50 שקל" and not the sign's name or nothing.
-    .replace(/₪\s?(\d+(?:[.,]\d+)*)/g, '$1 שקל').replace(/(\d)\s?(?:₪|ש"ח|ש״ח)/g, '$1 שקל')
-    .replace(/\$\s?(\d+(?:[.,]\d+)*)/g, '$1 דולר').replace(/€\s?(\d+(?:[.,]\d+)*)/g, '$1 יורו').replace(/(\d)\s?€/g, '$1 יורו')
-    .replace(/(\d)\s?%/g, '$1 אחוז')
-    // A full date (13.12.2026, 13/12/2026) is said as a person says it: "13 בדצמבר 2026".
-    .replace(/(?<![\d.\/])(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])[./](\d{4})(?![\d.\/]*\d)/g, (_, d, m, y) => `${Number(d)} ב${HE_MONTHS[Number(m) - 1]} ${y}`)
-    // A time range (10:00-12:00) is said "10:00 עד 12:00".
-    .replace(/(\d{1,2}:\d{2})\s?[-–]\s?(\d{1,2}:\d{2})/g, '$1 עד $2')
-    // Hebrew abbreviations a voice reads as letters.
-    .replace(/(?<![א-ת])קמ["״]ש(?![א-ת])/g, 'קילומטר לשעה').replace(/(?<![א-ת])ק["״]מ(?![א-ת])/g, 'קילומטר')
-    .replace(/(?<![א-ת])ק["״]ג(?![א-ת])/g, 'קילו').replace(/(?<![א-ת])וכו['׳]/g, 'וכולי')
-    // Emoji are not read out ("פרצוף מחייך"); a person reading the message aloud skips them.
-    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '')
+    // Money, dates, clock times, phone numbers, abbreviations and emoji in words (src/speech-text.js).
+    .replace(/^[\s\S]*$/, (all) => sayable(all))
     .replace(/[ \t]{2,}/g, ' ')
     .trim()
     .replace(/^[\s\S]+$/, (all) => (all.length > MAX_SPOKEN ? endOnSentence(all.slice(0, MAX_SPOKEN)) : all))
@@ -224,7 +213,10 @@ function synthesizeTo(text, format) {
 // Text to an Ogg/Opus buffer, the format WhatsApp plays as a voice note. Null when voice replies are off.
 export async function speak(text, { prepared = false } = {}) {
   if (!canSpeak()) return null
-  const input = prepared ? String(text ?? '').trim() : spokenText(text)
+  // Prepared WhatsApp speech skips markup cleanup and slicing, but its numbers, dates and times are still said in words.
+  const raw = String(text ?? '').trim()
+  const worded = prepared ? sayable(raw).trim() : ''
+  const input = prepared ? (worded && worded.length <= MAX_WHATSAPP_SPEECH ? worded : raw) : spokenText(text)
   // Prepared WhatsApp text must not pass through legacy markup removal or slicing again.
   if (prepared && input.length > MAX_WHATSAPP_SPEECH) throw new Error('Prepared speech exceeds WhatsApp speech budget')
   if (!input) return null

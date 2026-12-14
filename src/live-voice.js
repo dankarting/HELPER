@@ -2,6 +2,7 @@
 // Off unless LIVE_VOICE=on and the LiveKit key pair is set, so a deploy with no new secrets changes nothing.
 // The audio worker (voice/agent.py, LiveKit Agents) is a separate container. This module mints join tokens,
 // decides Hebrew speech, and keeps the tool turn on the same approval path as WhatsApp.
+import { sayable } from './speech-text.js'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -238,6 +239,8 @@ export function spokenLine(text) {
     .replace(/https?:\/\/\S+/g, 'קישור')
     .replace(/[*_~`]/g, '')
     .replace(/^[•\-]\s*/gm, '')
+    // Times, phone numbers, money and abbreviations in words, as in voice notes (src/speech-text.js).
+    .replace(/^[\s\S]*$/, (all) => sayable(all))
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 1500)
