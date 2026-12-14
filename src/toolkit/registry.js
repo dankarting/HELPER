@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { smartFindOn, findTools } from '../tool-find.js'
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js') && !f.startsWith('_') && f !== 'registry.js').sort()
@@ -40,7 +41,9 @@ for (const file of files) {
 const words = (s) => String(s).toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter((w) => w.length > 1)
 
 // The tools that best match a request, best first. Used by the tool_search tool.
+// The smart search (src/tool-find.js) reads Hebrew as Hebrew; SMART_TOOL_SEARCH=off keeps the plain word match.
 export function searchTools(query, active = extendedTools, limit = 8) {
+  if (smartFindOn()) return findTools(query, active, limit)
   const q = words(query)
   if (!q.length) return []
   return active
