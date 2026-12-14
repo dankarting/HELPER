@@ -59,8 +59,10 @@ ok(state.reminders.length === 1 && state.reminders[0].prep === 'a' && state.remi
 ok(Date.parse(state.reminders[0].until) === at(16).getTime(), 'it knows when the event starts')
 ok(calls.every((u) => /^https:\/\/(nominatim\.openstreetmap\.org|router\.project-osrm\.org|geocoding-api\.open-meteo\.com|api\.open-meteo\.com)\//.test(u)), 'only the free public map and weather services')
 ok(!calls.some((u) => u.includes('nowhere') && u.includes('osrm')), 'an unknown place gets no route')
+const before = calls.length
 lines = await prepareDay(now, { fetchFn, events })
 ok(lines.length === 0 && state.reminders.length === 1, 'a second run sets nothing twice')
+ok(!calls.slice(before).some((u) => u.includes('osrm') || u.includes(encodeURIComponent('קארטינג'))), 'and looks nothing up again for the event it already set')
 ok(!state.reminders[0].text.includes('מטרייה'), 'no rain known: no umbrella')
 
 // Rain likely: the reminder to leave also says umbrella; tomorrow's evening run does not guess.

@@ -111,6 +111,11 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   }
   for (const e of today) {
     try {
+      // Already set for this event at this time (an earlier run): no lookups. The result is the same, and the free
+      // map services are asked less, which keeps them willing to answer.
+      const startMs = new Date(e.start).getTime()
+      const key = e.uid || `${e.title}|${new Date(e.start).toISOString()}`
+      if (state.reminders.some((r) => r.prep === key && r.until && Date.parse(r.until) === startMs)) continue
       const to = await placeOf(e.location, fetchFn)
       if (!to) continue
       const minutes = await driveMinutes(home, to, fetchFn)
