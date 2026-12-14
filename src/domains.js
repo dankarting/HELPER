@@ -26,6 +26,12 @@ const either = (...tests) => (name) => tests.some((t) => t(name))
 // the newest, so "כן" after an offer keeps the domain the offer came from.
 export const DOMAINS = [
   {
+    id: 'hearing',
+    label: 'שמיעה ותמלול של הודעות קוליות',
+    has: named('heard_fix'),
+    words: /לא אמרתי|אמרתי ["'״]?\S|התכוונתי ל|שמעת (?:לא נכון|לא טוב|משהו אחר)|לא שמעת|הבנת לא נכון|לא הבנת אותי|תמלול|תמלל|לא ככה כתבתי|heard (?:it )?wrong|i said/i,
+  },
+  {
     id: 'travel',
     label: 'טיסות וחופשות',
     has: named('find_flights', 'find_stays'),

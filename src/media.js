@@ -5,6 +5,7 @@ import { edgeInstalled, synthesizeSpeech, ttsProvider, voiceFor } from './tts.js
 import { MAX_WHATSAPP_SPEECH } from './whatsapp-speech.js'
 import { xlsxText, pptxText } from './office-text.js'
 import { lookAtVideo } from './video-look.js'
+import { cleanHeard, readSegments, hearingOn, heardNotes, sttLanguage, hearingPrompt } from './hearing.js'
 
 const TEXT_FILE = /\.(txt|md|csv|json|xml|html?|css|jsx?|tsx?|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|ps1|ya?ml|ini|log)$/i
 
@@ -105,21 +106,28 @@ export const HEARD_NOTHING = 'לא הצלחתי להבין מה אמרת בהו�
 export const COULD_NOT_HEAR = 'לא הצלחתי לשמוע את ההודעה הקולית כרגע, שירות התמלול לא ענה. תשלח שוב עוד רגע, או תכתוב לי?'
 const passing = (e) => /HTTP (?:5\d\d|429)|fetch failed|ECONN|ETIMEDOUT|EAI_AGAIN|socket hang up|timeout/i.test(String(e?.message || e))
 
-async function transcribe(media, { retryMs = 1500, once = transcribeOnce } = {}) {
-  let text
+// What was heard, cleaned (src/hearing.js), with the parts Whisper was unsure of when it said so.
+async function listen(media, { retryMs = 1500, once = transcribeOnce } = {}) {
+  let got
   try {
-    text = await once(media)
+    got = await once(media)
   } catch (e) {
     if (!passing(e)) throw e
     console.log(`[voice] transcription failed, trying once more: ${e.message}`)
     await new Promise((r) => setTimeout(r, retryMs))
-    text = await once(media).catch((e2) => {
+    got = await once(media).catch((e2) => {
       console.log(`[voice] transcription failed again: ${e2.message}`)
       throw new Error(COULD_NOT_HEAR)
     })
   }
+  const text = cleanHeard(typeof got === 'string' ? got : got?.text || '')
   if (!text) throw new Error(HEARD_NOTHING)
-  return text
+  return { text, unclear: (got && typeof got === 'object' && got.unclear) || [] }
+}
+export const listenForTest = listen
+
+async function transcribe(media, opts) {
+  return (await listen(media, opts)).text
 }
 export const transcribeForTest = transcribe
 
@@ -127,7 +135,7 @@ export const transcribeForTest = transcribe
 // voice provider (Whisper on Groq answers in under a second). Speaking is Edge-TTS unless TTS_PROVIDER says otherwise.
 const transcribeOnce = (media) => (config.voice.sttModel || !config.elevenlabs.apiKey ? openaiTranscribe(media) : elevenTranscribe(media))
 
-async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }) {
+async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }, { verbose = hearingOn() && /whisper/i.test(config.voice.sttModel || '') } = {}) {
   if (!config.voice.sttModel) throw new Error('קיבלתי הודעה קולית, אבל תמלול לא מוגדר. צריך למלא STT_MODEL בקובץ .env')
   const form = new FormData()
   form.append('model', config.voice.sttModel)
@@ -135,14 +143,20 @@ async function openaiTranscribe({ buffer, mime, language = '', prompt = '' }) {
   // A short clip with no language hint is often taken for another language and comes out as nonsense.
   if (language) form.append('language', language)
   if (prompt) form.append('prompt', prompt)
+  // Whisper can also say how sure it was of each piece (src/hearing.js readSegments). Same price.
+  if (verbose) form.append('response_format', 'verbose_json')
   const res = await fetch(config.voice.baseUrl + '/audio/transcriptions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.voice.apiKey}` },
     body: form,
     signal: AbortSignal.timeout(120000),
   })
+  // A provider that does not take verbose_json gets the plain request again.
+  if (verbose && res.status === 400) return openaiTranscribe({ buffer, mime, language, prompt }, { verbose: false })
   if (!res.ok) throw new Error(`תמלול נכשל, HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  return ((await res.json()).text || '').trim()
+  const body = await res.json()
+  if (verbose && Array.isArray(body.segments) && body.segments.length) return readSegments(body.segments)
+  return (body.text || '').trim()
 }
 
 const MAX_SPOKEN = 1500
@@ -241,7 +255,11 @@ export async function prepare({ text, media }) {
   if (media.kind === 'file' && (/^video\//i.test(media.mime || '') || /\.(?:mp4|mov|m4v|webm|mkv|3gp)$/i.test(media.name || ''))) media = { ...media, kind: 'video' }
   if (media.kind === 'video') return seeVideo(text, words, media)
   // A voice note he swipe-replied to in words is read, not a spoken message: the answer stays in writing.
-  if (media.kind === 'audio') return { text: `${text ? `${text}\n` : ''}[${media.quoted ? 'ההודעה הקולית שהוא עונה עליה' : 'הודעה קולית'}, תמלול] ${await transcribe(media)}`, voice: !media.quoted }
+  if (media.kind === 'audio') {
+    // His own voice: Hebrew hint and the names he uses (src/hearing.js), and notes on what may be misheard.
+    const heard = await listen({ ...media, language: media.language ?? sttLanguage(), prompt: media.prompt ?? hearingPrompt() })
+    return { text: `${text ? `${text}\n` : ''}[${media.quoted ? 'ההודעה הקולית שהוא עונה עליה' : 'הודעה קולית'}, תמלול] ${heard.text}${heardNotes(heard.text, heard)}`, voice: !media.quoted }
+  }
   // A photo sent as a file (to keep its quality) is still a photo. A very large one is more than the model takes.
   const photoFile = media.kind === 'file' && (/^image\/(?:jpe?g|png|webp|gif)$/i.test(media.mime || '') || /\.(?:jpe?g|png|webp)$/i.test(media.name || ''))
   if (photoFile && media.buffer.length > MAX_PHOTO_FILE)

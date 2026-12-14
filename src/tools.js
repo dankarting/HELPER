@@ -8,7 +8,8 @@ import { scraplingEnabled, readPage } from './scrapling.js'
 import * as google from './google.js'
 import * as create from './create.js'
 import { getNews, formatNews } from './news.js'
-import { canSpeak } from './media.js'
+import { canSpeak, canHear } from './media.js'
+import { hearingOn, addFix, removeFix } from './hearing.js'
 import { vmEnabled, vmRun, vmFetch } from './vm.js'
 import { checkWatcher } from './watchers.js'
 import { voiceEnabled, callOwner } from './voice.js'
@@ -327,6 +328,17 @@ export const tools = [
       state.voiceMode = mode === 'always' ? 'always' : 'match'
       save()
       return mode === 'always' ? 'מצב קול הופעל. התשובה הנוכחית שלך כבר תישלח בקול.' : 'מצב קול כובה.'
+    },
+  },
+  {
+    name: 'heard_fix',
+    enabled: () => canHear() && hearingOn(),
+    description: 'כשהוא מתקן מילה ששמעת לא נכון בהודעה קולית ("לא אמרתי X, אמרתי Y", "התכוונתי ל-Y"): שומר את זה, כדי שהתמלול ישמע את Y נכון ושתזהה את X בפעם הבאה. remove=true מוחק תיקון שהוא ביקש לבטל.',
+    parameters: obj({ heard: str('מה נשמע בתמלול (X)'), meant: str('מה הוא אמר באמת (Y). ריק עם remove'), remove: { type: 'boolean' } }, ['heard']),
+    run({ heard, meant, remove }) {
+      if (remove) return removeFix(heard) ? 'התיקון נמחק.' : 'לא מצאתי תיקון כזה.'
+      const f = addFix(heard, meant)
+      return `נשמר: "${f.heard}" הוא "${f.meant}". אמור לו במילים פשוטות שמעכשיו תשמע את זה נכון.`
     },
   },
   {
@@ -855,6 +867,7 @@ const BRIEF = {
   bird_whatsapp: 'Send a WhatsApp message from the Bird business number (not his personal WhatsApp): an approved template by slug with params, or free text inside the 24h window. Only when he asked; he approves first.',
   discord_server: 'Manage the Discord servers his bot is in, directly (never use_computer for Discord): servers, overview, health, fix, build (template or description, wipe needs approval), backup, restore, create/rename/delete channel, create/delete role, announce.',
   send_discord: 'Send the user a private Discord message through his Discord bot; speak=true also says it aloud in the voice room. For when he is on WhatsApp and wants something on Discord.',
+  heard_fix: 'He corrects a word you misheard in a voice note ("I said Y, not X"): save it so Y is heard right next time. remove=true deletes one.',
   voice_mode: 'always = reply as voice notes to everything ("talk to me"); match = voice only when the user sends voice.',
   react: 'Put one emoji on the user\'s last message; can replace a text reply.',
   get_news: 'Recent news headlines (Israel and world) with time and source.',

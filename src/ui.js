@@ -19,6 +19,7 @@ import { googleAccounts, authUrl, connectWithCode, removeAccount, checkGoogleAcc
 import { handleVaultHttp, setVaultInputBase } from './vault.js'
 import { calendarOn } from './calendar.js'
 import { canHear, canSpeak, speakMp3, transcribeAudio } from './media.js'
+import { sttLanguage, hearingPrompt } from './hearing.js'
 import { chatModel, llmHealth } from './llm.js'
 import { ago } from './status.js'
 import { handleDashboard } from './dashboard/api.js'
@@ -518,7 +519,7 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
               return send(res, 400, { error: 'תמלול לא מוגדר ב-HELPER (STT_MODEL או ElevenLabs בקובץ .env)' })
             }
             const audioIn = Buffer.from(body.speech.slice(0, 8_000_000), 'base64')
-            heard = await transcribeAudio(audioIn, String(body.speechMime || 'audio/wav'))
+            heard = await transcribeAudio(audioIn, String(body.speechMime || 'audio/wav'), { language: sttLanguage(), prompt: hearingPrompt() })
           }
           const text = String(heard ?? body.text ?? '').trim().slice(0, 4000)
           if (!text) {
