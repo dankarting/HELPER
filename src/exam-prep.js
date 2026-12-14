@@ -294,6 +294,25 @@ export function examLines(now = new Date()) {
     .map((e) => `• ${e.title} ${whenText(e.date, now)}: ${b.done[e.key] ? 'הסיכום והבוחן מוכנים' : `אכין סיכום ובוחן ${prepDays()} ימים לפני`}`)
 }
 
+// For the morning message: an exam today or tomorrow, said once in a plain sentence, with what is ready for it.
+// BRIEF_EXAMS=off (or EXAM_PREP=off) leaves it out.
+export function examBriefLines(now = new Date()) {
+  if (!examPrepOn() || String(process.env.BRIEF_EXAMS || '').toLowerCase() === 'off') return []
+  const b = box()
+  const today = dayKey(now)
+  const tomorrow = dayKey(new Date(now.getTime() + DAY))
+  return b.exams
+    .filter((e) => e.date === today || e.date === tomorrow)
+    .slice(0, 3)
+    .map((e) => {
+      const when = e.date === today ? 'היום' : 'מחר'
+      const ready = b.done[e.key]
+      return ready
+        ? `${when} ${e.title}. הסיכום והבוחן מוכנים, ואם תכתוב "תבחן אותי" אעבור איתך על השאלות.`
+        : `${when} ${e.title}. אם תרצה, אכין לך עכשיו סיכום ובוחן.`
+    })
+}
+
 const str = (description) => ({ type: 'string', description })
 
 export const examPrepTool = {

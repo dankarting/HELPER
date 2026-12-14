@@ -66,6 +66,7 @@ export function todayText(day, today) {
   }
   part('ביומן:', (day.events || []).map((e) => `${e.when} ${e.title}`))
   if (day.occasions?.length) lines.push('', ...day.occasions)
+  if (day.exams?.length) lines.push('', ...day.exams)
   part('משימות להיום:', [...(day.tasks || []).map((t) => `${t.title}${t.overdue ? ' (באיחור)' : ''}`), ...(day.reminders || []).map((r) => `${r.time} ${r.text}`)])
   if (day.lessons) lines.push('', 'שיעורים:', day.lessons)
   part('מהקבוצות:', day.groups || [])

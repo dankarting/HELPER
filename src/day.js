@@ -11,6 +11,7 @@ import { weatherToday } from './services.js'
 import { creditLine } from './ai-credit.js'
 import { prepareDay, preparedFor } from './prep.js'
 import { occasionLines } from './entities.js'
+import { examBriefLines } from './exam-prep.js'
 
 const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const time = (d) => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
@@ -57,5 +58,13 @@ export async function getDay(now = new Date(), { credit: withCredit = false, pre
       return []
     }
   })()
-  return { events, reminders, homework, tasks, lessons, groups, weather, credit, prepared, occasions }
+  // An exam today or tomorrow, and whether the summary and quiz are ready (src/exam-prep.js).
+  const exams = (() => {
+    try {
+      return examBriefLines(now)
+    } catch {
+      return []
+    }
+  })()
+  return { events, reminders, homework, tasks, lessons, groups, weather, credit, prepared, occasions, exams }
 }

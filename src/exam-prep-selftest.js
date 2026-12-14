@@ -176,6 +176,21 @@ ok(/מבחן בתנ"ך/.test(await tool.run({ action: 'list' }, {}, { now })), '
   ok(x.examLines(now).length === 0, 'EXAM_PREP=off: no exams in /status')
   delete process.env.EXAM_PREP
 }
+// The morning message: the exam the day before and on the day, with what is ready.
+{
+  const b = state.examPrep
+  const e = b.exams.find((x) => b.done[x.key])
+  const dayBefore = new Date(new Date(`${e.date}T08:00`).getTime() - 86400000)
+  const lines = x.examBriefLines(dayBefore)
+  ok(lines.length >= 1 && lines.some((l) => l.startsWith('מחר') && l.includes('תבחן אותי')), `the day before: ${lines.join(' | ')}`)
+  ok(x.examBriefLines(new Date(`${e.date}T08:00`)).some((l) => l.startsWith('היום')), 'on the day: today')
+  ok(x.examBriefLines(new Date(new Date(`${e.date}T08:00`).getTime() - 5 * 86400000)).every((l) => !l.includes(e.title)), 'days before: not in the morning message')
+  const { todayText } = await import('./monitoring/delivery.js')
+  ok(todayText({ events: [], exams: lines }, dayBefore).includes(lines[0]), 'the morning message carries it')
+  process.env.BRIEF_EXAMS = 'off'
+  ok(x.examBriefLines(dayBefore).length === 0, 'BRIEF_EXAMS=off: none')
+  delete process.env.BRIEF_EXAMS
+}
 delete state.examPrep
 ok(/עוד לא הכנתי/.test(await tool.run({ action: 'quiz' }, {}, { now })), 'quiz with nothing prepared says so')
 
