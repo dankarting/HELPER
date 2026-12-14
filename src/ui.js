@@ -19,7 +19,7 @@ import { googleAccounts, authUrl, connectWithCode, removeAccount, checkGoogleAcc
 import { handleVaultHttp, setVaultInputBase } from './vault.js'
 import { calendarOn } from './calendar.js'
 import { canHear, canSpeak, speakMp3, transcribeAudio } from './media.js'
-import { sttLanguage, hearingPrompt } from './hearing.js'
+import { sttLanguage, hearingPrompt, hearingOn, vocabulary } from './hearing.js'
 import { chatModel, llmHealth } from './llm.js'
 import { ago } from './status.js'
 import { handleDashboard } from './dashboard/api.js'
@@ -294,6 +294,11 @@ async function liveHttp(req, res, url, { bridgeToken, liveTurn, send }) {
     }
   }
   // A phone call reached the room. Only the owner (and LIVE_VOICE_PHONE_ALLOW) gets HELPER; anyone else is hung up.
+  // The call worker asks for his names at the start of a call, so it hears them right (src/hearing.js).
+  if (url.pathname === '/internal/live/words') {
+    if (!hearingOn()) return send(res, 200, { prompt: '', terms: [] })
+    return send(res, 200, { prompt: hearingPrompt(), terms: vocabulary().slice(0, 30) })
+  }
   if (url.pathname === '/internal/live/caller') {
     const owner = String(state.owner?.jid || '').split('@')[0]
     return send(res, 200, { allowed: callerAllowed(text, owner) })
@@ -553,7 +558,7 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
           console.log(bridgeAskLog({ source, status, ms: Date.now() - started }))
         }
       }
-      if (req.method === 'POST' && (url.pathname === '/bridge/live/join' || url.pathname === '/internal/live/turn' || url.pathname === '/internal/live/tts' || url.pathname === '/internal/live/caller')) {
+      if (req.method === 'POST' && (url.pathname === '/bridge/live/join' || url.pathname === '/internal/live/turn' || url.pathname === '/internal/live/tts' || url.pathname === '/internal/live/caller' || url.pathname === '/internal/live/words')) {
         return liveHttp(req, res, url, { bridgeToken, liveTurn, send })
       }
       if (req.method === 'POST' && url.pathname === '/bridge/tts') {
@@ -708,3 +713,4 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
   server.listen(port, '0.0.0.0')
   return `${policy().publicBase}/?t=${token}`
 }
+export const liveHttpForTest = liveHttp

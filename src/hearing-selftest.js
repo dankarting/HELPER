@@ -112,5 +112,28 @@ delete process.env.HEARING_BOOST
 ok(fix.enabled(), 'on with transcription set up: heard_fix offered')
 ok((await listenForTest({}, { once: async () => ({ text: 'שלום', unclear: ['x'] }) })).unclear[0] === 'x', 'unsure parts pass through')
 
+// 9. The live call worker gets his names at the start of a call, with the worker's secret only.
+{
+  Object.assign(process.env, { LIVE_VOICE: 'on', LIVEKIT_API_KEY: 'k1', LIVEKIT_API_SECRET: 's'.repeat(32) })
+  const { Readable } = await import('node:stream')
+  const { liveHttpForTest } = await import('./ui.js')
+  state.entities = [{ name: 'יוסי הספר', lastUsed: 9 }]
+  const ask = async (secret) => {
+    const req = Readable.from([Buffer.from(JSON.stringify({ text: 'words' }))])
+    req.headers = { authorization: `Bearer ${secret}` }
+    let got = null
+    await liveHttpForTest(req, {}, new URL('http://x/internal/live/words'), { bridgeToken: 't', liveTurn: null, send: (_res, status, body) => (got = { status, body }) })
+    return got
+  }
+  const good = await ask('s'.repeat(32))
+  ok(good.status === 200 && good.body.terms.includes('יוסי הספר') && good.body.prompt.includes('יוסי הספר'), 'worker gets his names')
+  const bad = await ask('wrong')
+  ok(bad.status === 404 && !bad.body.terms, 'wrong secret gets nothing')
+  process.env.HEARING_BOOST = 'off'
+  const off = await ask('s'.repeat(32))
+  ok(off.status === 200 && off.body.terms.length === 0 && off.body.prompt === '', 'off: no names sent')
+  delete process.env.HEARING_BOOST
+}
+
 console.log(`hearing: ${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

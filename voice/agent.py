@@ -72,7 +72,12 @@ def heard_line(transcript):
     return f"heard: {len(text)} chars"
 
 
-def stt_options():
+def stt_options(words=None):
+    # words: his names from HELPER (/internal/live/words), so the call hears them as he says them. Without it,
+    # the fixed defaults below.
+    words = words if isinstance(words, dict) else {}
+    terms = [str(t)[:50] for t in (words.get("terms") or []) if str(t).strip()][:30]
+    prompt = str(words.get("prompt") or "").strip()[:220]
     # A model id with a provider prefix (deepgram/nova-3, assemblyai/universal-streaming-multilingual)
     # runs on LiveKit Inference with the project key pair: no extra key, streaming, built for phone audio.
     # Without a slash, ElevenLabs Scribe stays the default when a key is set.
@@ -95,7 +100,7 @@ def stt_options():
             language_code="he",
             tag_audio_events=False,
             # Proper-noun bias without Whisper-style prompt leakage.
-            keyterms=["הלפר", "וובטופ", "נאור"],
+            keyterms=keyterms_for(terms),
         )
 
     key = os.environ.get("GROQ_API_KEY") or os.environ.get("LIVE_VOICE_STT_KEY") or ""
@@ -115,7 +120,7 @@ def stt_options():
         api_key=key,
         base_url=base,
         language="he",
-        prompt="היי הלפר, מה שלומך?",
+        prompt=prompt or "היי הלפר, מה שלומך?",
     )
 
 
@@ -142,6 +147,27 @@ async def _post(path: str, payload: dict, timeout: int):
                     body = {"error": (await res.text())[:300]}
                 return res.status, kind, body
             return res.status, kind, await res.read()
+
+
+def keyterms_for(terms):
+    # The realtime keyterm list stays within ElevenLabs' limits: 100 terms, 1000 characters in all.
+    out, total = [], 0
+    for t in ["הלפר", "וובטופ", "נאור", *terms]:
+        t = " ".join(str(t).split())[:50]
+        if not t or t in out or total + len(t) > 900 or len(out) >= 40:
+            continue
+        out.append(t)
+        total += len(t)
+    return out
+
+
+async def live_words():
+    # Never holds up the call: two seconds, then the defaults.
+    try:
+        status, _kind, body = await _post("/internal/live/words", {"text": "words"}, 2)
+        return body if status == 200 and isinstance(body, dict) else None
+    except Exception:
+        return None
 
 
 async def ask_helper(text: str) -> str:
@@ -486,9 +512,10 @@ async def helper_voice(ctx: agents.JobContext):
                     print(f"realtime close: {e}")
         except Exception as e:
             print(f"realtime failed to start: {e}; using pipeline")
+    words = await live_words()
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
-        stt=stt_options(),
+        stt=stt_options(words),
         llm=_HelperLLM(),
         tts=HelperTTS(),
         allow_interruptions=True,
