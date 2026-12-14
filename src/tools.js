@@ -37,6 +37,7 @@ import { runSpark, geminiEnabled } from './gemini.js'
 import { downloadSessionFile } from './session.js'
 import { phoneTools } from './phone-tools.js'
 import { googleTools } from './google-tools.js'
+import { examPrepTool } from './exam-prep.js'
 import { githubWriteTools } from './github-write.js'
 import { vaultTools } from './vault-tools.js'
 import { calendarPlusTools } from './calendar-plus.js'
@@ -762,6 +763,7 @@ export { firstYouTubeVideo }
 const isOn = (t) => !t.enabled || t.enabled()
 
 tools.push(...googleTools)
+tools.push(examPrepTool)
 // GitHub: open an issue, open a PR, comment. Only in repositories the owner listed, each through a bound approval.
 tools.push(...githubWriteTools)
 // Helper's own credential vault: off by default; secrets go in on a local page, never through the chat (src/vault.js).
@@ -858,6 +860,7 @@ const BRIEF = {
   send_whatsapp: 'Send the user a WhatsApp message right now. For when he is talking to you from elsewhere (Discord) and wants something on WhatsApp. A future reminder is add_reminder, which also arrives on WhatsApp.',
   claude_code: 'Hand a build job (website, landing page, browser game, script) to Claude Code on the user\'s Claude plan. Runs in the background; files arrive as a zip.',
   study_plan: 'Build a study plan for an exam (topics over the days left, last day review). Show the draft; add_to_calendar=true adds it after his approval.',
+  exam_prep: 'Exam prep: finds the class material in Drive/Classroom, writes a summary and a 10-question practice quiz, saves them as a Doc in his Drive (a NotebookLM source). action=quiz to quiz him one question at a time; list for upcoming exams. Also runs on its own a few days before an exam.',
   week_ahead: 'Next week (Sun-Sat): saved exams, Classroom deadlines, calendar. Also sent on its own Saturday evening.',
   get_timetable: 'The user\'s school timetable for a day from Webtop: time, lesson, subject, room, teacher, cancellations. day = today, tomorrow, Hebrew/English weekday or YYYY-MM-DD (this week only). A reminder before each lesson is already sent automatically.',
   send_whatsapp_to: 'Send a WhatsApp message in the user\'s name to someone else (a contact name or a number). Only when he explicitly asked to send it; "draft" means draft only. He approves the exact recipient and text first.',

@@ -7,6 +7,7 @@ import { config } from './config.js'
 import { state, save } from './store.js'
 import { sessionEnabled, readWebtopUpdates, isWebtopLoginError, isWebtopBlockedError } from './session.js'
 import { fromWebtop, sourceFailed, enabled as schoolworkOn } from './schoolwork.js'
+import { rememberExams, examsFromWebtop, examPrepOn } from './exam-prep.js'
 
 const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
 const KEEP = 800
@@ -130,6 +131,14 @@ export async function webtopUpdates(notify, _runTask, _monitoring, { read: readN
     save()
     if (plan.text) {
       await notify(plan.text, false, `webtop:${plan.fresh.map((i) => i.key).join('|').slice(0, 300)}`, 'webtop')
+    }
+    // Exams in the read are prepared for a few days before (src/exam-prep.js).
+    if (examPrepOn()) {
+      try {
+        rememberExams(examsFromWebtop(read))
+      } catch (e) {
+        console.log(`[exam-prep] ${e.message}`)
+      }
     }
     // The same read feeds the homework list (src/schoolwork.js; does nothing while SCHOOLWORK is off).
     await fromWebtop(read, notify).catch((e) => console.log(`[schoolwork] ${e.message}`))
