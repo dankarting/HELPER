@@ -128,6 +128,9 @@ const build = () => ({
   // PREP_FOLLOW_MOVES=off: a leave reminder stays at its old time when the meeting is moved. On, the next run (morning,
   // every 3 hours, evening) sees the new time for the same event and sets the reminder again for it.
   prepFollowMoves: env('PREP_FOLLOW_MOVES', 'on').toLowerCase() !== 'off',
+  // PREP_DROP_GONE=off: a leave reminder stays even when its meeting was taken off the calendar. On, the next look
+  // (morning, every 3 hours, evening) drops it, but only when every calendar answered and the event is gone that day.
+  prepDropGone: env('PREP_DROP_GONE', 'on').toLowerCase() !== 'off',
   prepFreshHours: ((v) => (v === 'off' ? 0 : Number(v) > 0 ? Number(v) : 12))(env('PREP_FRESH_HOURS', '12').toLowerCase()),
   anticipate: env('ANTICIPATE', 'on').toLowerCase() !== 'off',
   // The finishing rules (persona 3.1 and 3.2): define done, right source, check the source proves the exact claim,

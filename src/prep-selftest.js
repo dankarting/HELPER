@@ -159,6 +159,49 @@ delete process.env.STYLE_GUARD
   state.reminders = keep
 }
 
+// A meeting taken off the calendar: its leave reminder is dropped, but only when every calendar answered (PREP_DROP_GONE).
+{
+  const keep = state.reminders
+  state.reminders = []
+  const m = { uid: 'm', start: at(16), title: 'פגישה', location: 'חיפה' }
+  await prepareDay(now, { fetchFn, events: [m], complete: true })
+  ok(state.reminders.length === 1 && state.reminders[0].prepTitle === 'לפגישה', 'set for the 16:00 meeting, with its name')
+  await prepareDay(now, { fetchFn, events: [] })
+  ok(state.reminders.length === 1, 'a list that may be partial (a calendar failed): left as it is')
+  await prepareDay(now, { fetchFn, events: [{ ...m, location: '' }], complete: true })
+  ok(state.reminders.length === 1, 'still on the calendar (only the place was cleared): left as it is')
+  await prepareDay(now, { fetchFn: async () => assert.fail('nothing to look up'), events: [{ uid: 'x', start: at(12), title: 'אחר', location: '' }], complete: true })
+  ok(state.reminders.length === 0, 'gone from a whole list: dropped')
+  const told = preparedFor(now)
+  ok(told.length === 1 && told[0].includes('לפגישה') && told[0].includes('15:20') && told[0].includes('כבר לא ביומן'), `the morning message says so once: ${told[0]}`)
+  ok(preparedFor(at(17)).length === 0, 'after the event time it is no longer mentioned')
+  state.prepDropped = []
+  // A reminder he set himself, one that already rang, and tomorrow's from the evening run are not touched by today's look.
+  state.reminders = [
+    { id: 'own', text: 'לקנות חלב', at: at(15).toISOString(), repeat: 'none' },
+    { id: 'rang', text: 'x', at: at(7).toISOString(), repeat: 'none', prep: 'p1', prepLine: 'שמתי לך תזכורת ב-07:00 לצאת לבוקר, בערך', until: at(8).toISOString() },
+    { id: 'tmrw', text: 'x', at: new Date(2026, 11, 15, 9).toISOString(), repeat: 'none', prep: 'p2', prepLine: 'שמתי לך תזכורת ב-09:00 לצאת למחר, בערך', until: new Date(2026, 11, 15, 10).toISOString() },
+  ]
+  await prepareDay(now, { fetchFn, events: [], complete: true })
+  ok(state.reminders.length === 3, "his own reminder, one that already rang and tomorrow's: untouched")
+  // The same uid on another day (a recurring meeting) does not keep today's reminder.
+  state.reminders = []
+  await prepareDay(now, { fetchFn, events: [{ uid: 'w', start: at(16), title: 'חוג', location: 'חיפה' }], complete: true })
+  await prepareDay(now, { fetchFn, events: [{ uid: 'w', start: new Date(2026, 11, 21, 16), title: 'חוג', location: 'חיפה' }], complete: true })
+  ok(state.reminders.length === 0, "today's occurrence cancelled, next week's still there: today's reminder dropped")
+  state.prepDropped = []
+  // Off: kept.
+  config.prepDropGone = false
+  await prepareDay(now, { fetchFn, events: [m], complete: true })
+  await prepareDay(now, { fetchFn, events: [], complete: true })
+  ok(state.reminders.length === 1, 'PREP_DROP_GONE=off: kept')
+  config.prepDropGone = true
+  state.reminders = keep
+  const { listEventsFull } = await import('./calendar.js')
+  const none = await listEventsFull(1, [])
+  ok(none.complete === false && none.events.length === 0, 'no calendar at all is never a whole list')
+}
+
 // A leave reminder that could only ring after its event began is dropped, not sent late (PREP_SKIP_LATE).
 {
   const { _test } = await import('./scheduler.js')

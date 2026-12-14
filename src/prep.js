@@ -6,7 +6,7 @@
 // like any other reminder. PREP=off turns it off.
 import { state, save, newId } from './store.js'
 import { config } from './config.js'
-import { calendarOn, listEvents } from './calendar.js'
+import { calendarOn, listEventsFull } from './calendar.js'
 import { inQuietHours } from './outbox.js'
 import { weatherToday } from './services.js'
 import { styleGuardOn } from './style.js'
@@ -73,9 +73,15 @@ export function leavePlan({ start, minutes, now, reminders = [], uid }) {
 export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   if (!prepOn() || (process.env.HELPER_OFFLINE === '1' && !deps.fetchFn)) return []
   const fetchFn = deps.fetchFn || fetch
-  const events = deps.events || (calendarOn() ? await listEvents(day + 1).catch(() => []) : [])
+  // complete: every calendar answered. Tests pass events, and complete: true when the list stands for the whole day.
+  const { events, complete } = deps.events
+    ? { events: deps.events, complete: deps.complete === true }
+    : calendarOn()
+      ? await listEventsFull(day + 1).catch(() => ({ events: [], complete: false }))
+      : { events: [], complete: false }
   const from = day ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + day).getTime() : now.getTime()
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, 23, 59, 59, 999).getTime()
+  dropGone(events, complete, Math.max(from, now.getTime()), end, now)
   const today = events.filter((e) => e.location && new Date(e.start).getTime() > Math.max(from, now.getTime()) && new Date(e.start).getTime() <= end).slice(0, MAX_EVENTS)
   if (!today.length) return []
   // The same event at a new time: its old leave reminder goes, so the loop below sets one for the new time. Only on
@@ -124,7 +130,7 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const plan = leavePlan({ start, minutes, now, reminders: state.reminders, uid })
       if (!plan) continue
       const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, בערך ${minutes} דק' נסיעה ברכב.`
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, until: start.toISOString() })
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
       save()
       lines.push(line)
     } catch {}
@@ -132,11 +138,40 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   return lines
 }
 
+// A meeting taken off the calendar: its leave reminder still waiting is dropped, so he is not told to leave for
+// nothing. Only when every calendar answered (a whole list), only reminders Helper set itself (prep), and only for an
+// event that is nowhere on that day any more: not under its uid, not at another hour. Dropped quietly; the morning
+// message says so once (preparedFor). PREP_DROP_GONE=off keeps them.
+const eventKey = (e) => e.uid || `${e.title}|${new Date(e.start).toISOString()}`
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
+export function dropGone(events, complete, from, end, now = new Date()) {
+  if (!config.prepDropGone || !complete) return []
+  const gone = state.reminders.filter((r) => {
+    if (!r.prep || !r.until || !r.prepLine) return false
+    const until = Date.parse(r.until)
+    if (!(until > from && until <= end) || Date.parse(r.at) <= now.getTime()) return false
+    return !events.some((e) => eventKey(e) === r.prep && sameDay(e.start, until))
+  })
+  if (!gone.length) return []
+  const lines = gone.map((r) => {
+    const to = r.prepTitle || r.prepLine.match(/לצאת (.+?), בערך/)?.[1] || ''
+    return `ביטלתי את התזכורת לצאת${to ? ` ${to}` : ''} ב-${hhmm(new Date(r.at))}, כי זה כבר לא ביומן.`
+  })
+  state.reminders = state.reminders.filter((r) => !gone.includes(r))
+  const keepFrom = now.getTime() - 2 * 86400_000
+  state.prepDropped = [...(state.prepDropped || []).filter((d) => d.until > keepFrom), ...gone.map((r, i) => ({ line: lines[i], until: Date.parse(r.until) }))].slice(-20)
+  save()
+  return lines
+}
+
 // What was prepared for a day, for the morning message: every leave reminder still waiting today, whether this
 // morning's run or last evening's set it.
 export function preparedFor(now = new Date()) {
   const end = new Date(now).setHours(23, 59, 59, 999)
-  return state.reminders.filter((r) => r.prepLine && Date.parse(r.at) > now.getTime() && Date.parse(r.at) <= end).map((r) => r.prepLine)
+  const set = state.reminders.filter((r) => r.prepLine && Date.parse(r.at) > now.getTime() && Date.parse(r.at) <= end).map((r) => r.prepLine)
+  // And a reminder dropped because its event left the calendar, for an event that would have been today.
+  const dropped = (state.prepDropped || []).filter((d) => d.until > now.getTime() && d.until <= end).map((d) => d.line)
+  return [...set, ...dropped]
 }
 
 // The evening run: once a day from PREP_EVENING (default 21:00), for tomorrow. It sends nothing: the reminder rings

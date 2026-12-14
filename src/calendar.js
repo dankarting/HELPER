@@ -25,13 +25,20 @@ async function icsEvents(days) {
 // Events in the next `days` from the iCal URL and every connected Google account, sorted.
 // Every occurrence of a recurring event shares its uid. A source that fails is logged and skipped.
 export async function listEvents(days, accounts = googleAccounts()) {
+  return (await listEventsFull(days, accounts)).events
+}
+
+// The same, and whether the list is whole: complete only when there was at least one source and every one answered.
+// Something missing from a whole list is really gone; from a partial one it may only be a calendar that failed.
+export async function listEventsFull(days, accounts = googleAccounts()) {
   const sources = [...(calendarEnabled() ? [icsEvents(days)] : []), ...accounts.map((a) => googleEvents(a, days))]
   const results = await Promise.allSettled(sources)
   for (const r of results) if (r.status === 'rejected') console.log(`[calendar] ${r.reason.message}`)
-  return results
+  const events = results
     .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
     .sort((a, b) => a.start - b.start)
     .map((e) => ({ ...e, when: fmt(e.start) }))
+  return { events, complete: results.length > 0 && results.every((r) => r.status === 'fulfilled') }
 }
 
 export async function upcomingEvents(days = 7, accounts) {
