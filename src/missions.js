@@ -39,6 +39,8 @@ let current = null // { id, ac } of the round running now
 
 const store = () => (state.missions ??= [])
 const active = () => store().filter((m) => ['running', 'asking'].includes(m.status))
+// Open missions, for /status.
+export const openMissions = () => (missionsOn() ? active() : [])
 export const findMission = (id) => store().find((m) => String(m.id) === String(id).replace(/^#/, ''))
 
 export function startMission({ title = '', goal = '', details = '', done_when = '' } = {}, now = Date.now()) {

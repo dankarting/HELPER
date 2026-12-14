@@ -283,6 +283,17 @@ export function findPrepared(query = '', now = new Date()) {
   return (words.length && list.find((v) => words.some((w) => v.title.includes(w)))) || list[0] || null
 }
 
+// For /status: upcoming exams Helper knows of, one line each, and whether the summary and quiz are ready.
+export function examLines(now = new Date()) {
+  if (!examPrepOn()) return []
+  const b = box()
+  const today = dayKey(now)
+  return b.exams
+    .filter((e) => e.date > today)
+    .slice(0, 5)
+    .map((e) => `• ${e.title} ${whenText(e.date, now)}: ${b.done[e.key] ? 'הסיכום והבוחן מוכנים' : `אכין סיכום ובוחן ${prepDays()} ימים לפני`}`)
+}
+
 const str = (description) => ({ type: 'string', description })
 
 export const examPrepTool = {

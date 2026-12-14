@@ -166,6 +166,16 @@ ok(/צריך שם מבחן/.test(await tool.run({ action: 'prepare', title: 'x' 
 const quiz = await tool.run({ action: 'quiz', title: 'תנ"ך' }, {}, { now })
 ok(/שאלה אחת בכל פעם/.test(quiz) && /תשובות \(רק בשבילך\)/.test(quiz), 'quiz: one question at a time, answers kept back')
 ok(/מבחן בתנ"ך/.test(await tool.run({ action: 'list' }, {}, { now })), 'list shows it')
+// /status lists the upcoming exams and whether each is ready.
+{
+  const lines = x.examLines(now)
+  ok(lines.some((l) => /מבחן בתנ"ך/.test(l) && /מוכנים/.test(l)), `status: the prepared exam says ready: ${lines.join(' | ')}`)
+  const { status } = await import('./status.js')
+  ok(/\*מבחנים קרובים \(\d\)\*/.test(status(null)) || x.examLines().length === 0, 'status has the exams section when there are upcoming exams')
+  process.env.EXAM_PREP = 'off'
+  ok(x.examLines(now).length === 0, 'EXAM_PREP=off: no exams in /status')
+  delete process.env.EXAM_PREP
+}
 delete state.examPrep
 ok(/עוד לא הכנתי/.test(await tool.run({ action: 'quiz' }, {}, { now })), 'quiz with nothing prepared says so')
 

@@ -6,6 +6,8 @@ import { canHear, canSpeak } from './media.js'
 import { chatModel } from './llm.js'
 import { bridgeLabel } from './pc-bridge.js'
 import { phoneEnabled } from './phone.js'
+import { openMissions, missionLine } from './missions.js'
+import { examLines } from './exam-prep.js'
 
 export function ago(ts) {
   if (!ts) return 'עוד לא נבדק'
@@ -50,5 +52,10 @@ export function status(connectedSince) {
     ...state.homework.open.slice(0, 10).map((w) => `• ${w.title} (${w.course}) - ${w.due}`),
     `*זיכרון:* ${state.memory.length} עובדות`,
   ]
+  // Long missions Helper is working on alone, and the exams it will prepare for. Each section only when there is one.
+  const missions = openMissions()
+  if (missions.length) lines.push(`*משימות ארוכות (${missions.length})*`, ...missions.map((m) => `• ${missionLine(m)}`))
+  const exams = examLines()
+  if (exams.length) lines.push(`*מבחנים קרובים (${exams.length})*`, ...exams)
   return lines.filter((l) => l !== false).join('\n')
 }

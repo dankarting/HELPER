@@ -128,9 +128,19 @@ ok(!ms.missionsBlock(), 'nothing open: nothing in the prompt')
   ok(ms.missionTool.run({ action: 'answer', id: '999', answer: 'x' }).includes('אין משימה'), 'an answer for nothing is refused')
 }
 
+// /status shows open missions, and nothing when none is open.
+{
+  const { status } = await import('./status.js')
+  const { mission: m } = ms.startMission({ title: 'בדיקת סטטוס', goal: 'x' })
+  ok(status(null).includes('*משימות ארוכות') && status(null).includes('בדיקת סטטוס'), '/status lists an open mission')
+  ms.stopMission(m.id)
+  ok(!status(null).includes('בדיקת סטטוס'), 'a stopped mission is no longer listed')
+}
+
 // Off.
 config.missions = false
 ok(!ms.missionsBlock() && ms.missionTool.enabled() === false, 'MISSIONS=off: no tool, nothing in the prompt')
+ok(ms.openMissions().length === 0, 'MISSIONS=off: nothing in /status')
 config.missions = true
 
 console.log(`OK: ${n} mission checks passed`)
