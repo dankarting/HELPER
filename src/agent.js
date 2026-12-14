@@ -35,6 +35,7 @@ import { crewOn } from './crew-config.js'
 import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planText, savedPlan, keepPlan, clearPlan } from './planner.js'
 import { proactiveRules, loopsBlock, noteUserMessage, returnBlock } from './proactive.js'
 import { missionsBlock } from './missions.js'
+import { needsCrossCheck, CROSS_NUDGE, SOURCE_TOOLS, hostOf } from './cross-check.js'
 import { sentNotesBlock } from './sent-notes.js'
 import { checkLinks } from './links.js'
 import { conduct } from './team/conductor.js'
@@ -644,6 +645,8 @@ async function work(messages, ctx, scaffold) {
   ctx.unlocked = new Set()
   ctx.planTouched = false
   ctx.verified = false
+  ctx.crossChecked = false
+  ctx.sources = []
   // One loop guard per turn (src/loop-guard.js).
   const guard = createGuard()
   const query = lastUserText(messages)
@@ -673,7 +676,7 @@ async function work(messages, ctx, scaffold) {
   const outbound = ctx.source === 'task' || ctx.source === 'job'
   const signal = ctx.signal
   // The limit is read every step: making a plan raises it, and the self-check gets one step of its own.
-  const limit = () => (ctx.planTouched ? GOAL_STEPS() : MAX_STEPS()) + (ctx.verified ? 1 : 0)
+  const limit = () => (ctx.planTouched ? GOAL_STEPS() : MAX_STEPS()) + (ctx.verified ? 1 : 0) + (ctx.crossChecked ? 2 : 0)
   for (let step = 0; step < limit(); step++) {
     if (signal?.aborted) throw new Aborted()
     // Recomputed every step: tool_search may have opened more tools in the step before.
@@ -693,6 +696,15 @@ async function work(messages, ctx, scaffold) {
       if (step === 0 && !isolated && !ctx.tasteNudged && tasteGuardOn() && tasteQuestion(said, assistant.content)) {
         ctx.tasteNudged = true
         const nudge = { role: 'user', content: TASTE_NUDGE }
+        scaffold.add(assistant).add(nudge)
+        messages.push(nudge)
+        continue
+      }
+      // A fact he will act on (price, hours, date), from one source only: once, check a second source first
+      // (src/cross-check.js). The draft and the nudge stay in view for this turn only.
+      if (!isolated && !ctx.crossChecked && needsCrossCheck(said, assistant.content, ctx.sources)) {
+        ctx.crossChecked = true
+        const nudge = { role: 'user', content: CROSS_NUDGE }
         scaffold.add(assistant).add(nudge)
         messages.push(nudge)
         continue
@@ -733,6 +745,8 @@ async function work(messages, ctx, scaffold) {
         ctx.onStep?.(name)
       } catch {}
       const msg = await runCall(c, tools, ctx)
+      // Outside sources this turn, for the second-source check (src/cross-check.js).
+      if (SOURCE_TOOLS.has(name)) ctx.sources?.push({ name, host: hostOf(args.url) })
       // Stuck (the last lookups added nothing new): the result carries a pause to think, as a person would take.
       const pause = guard.after(name, args, typeof msg.content === 'string' ? msg.content : msg.content?.[0]?.text, lookup)
       if (pause && typeof msg.content === 'string') {
