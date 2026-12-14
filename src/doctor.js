@@ -42,7 +42,7 @@ export function recentFailures({ hours = 24, now = new Date(), search = searchAu
 }
 
 // checks: { whatsapp: bool, phone: bool|null, tv: bool|null, pc: bool|null, voice: bool|null } (null = not set up)
-export function doctorReport(checks = {}, { failures = recentFailures(), health = state.health || {}, unreadable = state.waUnreadable } = {}) {
+export function doctorReport(checks = {}, { failures = recentFailures(), health = state.health || {}, unreadable = state.waUnreadable, hearing } = {}) {
   const bad = []
   const okList = []
   const line = (name, on, fix) => (on === null || on === undefined ? null : on ? okList.push(name) : bad.push(`• *${name}* לא מחובר. ${fix}`))
@@ -58,6 +58,9 @@ export function doctorReport(checks = {}, { failures = recentFailures(), health 
   const parts = []
   parts.push(bad.length ? `*מה לא עובד עכשיו*\n${bad.join('\n')}` : '*הכול מחובר* ✅')
   if (okList.length) parts.push(`עובד: ${okList.join(', ')}`)
+  // Which model turns his voice into text: the first thing to know when Helper mishears him.
+  if (hearing === null) parts.push('תמלול: לא מוגדר, אז הודעות קוליות לא נשמעות.')
+  else if (hearing) parts.push(`תמלול: ${hearing.engine}, דגם ${hearing.model}${hearing.old ? ' (הדגם הראשון, שהספק כבר החליף בחדשים ומדויקים יותר)' : ''}`)
   if (fails.length) parts.push(`*נכשל ב-24 השעות האחרונות*\n${fails.join('\n')}`)
   else parts.push('אין כישלונות של כלים ב-24 השעות האחרונות.')
   return parts.join('\n\n')

@@ -84,6 +84,13 @@ async function elevenMp3(text) {
 export const elevenSpeakMp3 = (text) => speakMp3(text)
 
 export const canHear = () => Boolean(config.elevenlabs.apiKey || config.voice.sttModel)
+// Which engine and model turn his voice into text, for "/doctor". scribe_v1 is the first ElevenLabs model, which
+// ElevenLabs lists as replaced by scribe_v2 and scribe_v3.
+export function transcriber() {
+  if (config.voice.sttModel) return { engine: /groq/i.test(config.voice.baseUrl) ? 'Groq' : config.voice.baseUrl.replace(/^https?:\/\//, '').split('/')[0], model: config.voice.sttModel, old: false }
+  if (config.elevenlabs.apiKey) return { engine: 'ElevenLabs', model: config.elevenlabs.sttModel, old: /^scribe_v1$/i.test(config.elevenlabs.sttModel) }
+  return null
+}
 // Edge needs no key. ElevenLabs and the OpenAI-compatible endpoint are optional providers.
 export const canSpeak = () => {
   const provider = ttsProvider()

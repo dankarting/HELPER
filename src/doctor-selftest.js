@@ -44,5 +44,14 @@ ok(/עובד: וואטסאפ, המחשב/.test(r), 'what works is listed in one 
 const clean = d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null })
 ok(/הכול מחובר/.test(clean) && /אין כישלונות/.test(clean), 'all good says so')
 
+// Which model hears him: shown, and an old one is named as old.
+const heard = d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: { engine: 'ElevenLabs', model: 'scribe_v1', old: true } })
+ok(/תמלול: ElevenLabs, דגם scribe_v1/.test(heard) && /החליף/.test(heard), 'the transcription model is shown, and an old one is called old')
+const heardNew = d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: { engine: 'Groq', model: 'whisper-large-v3', old: false } })
+ok(/Groq, דגם whisper-large-v3/.test(heardNew) && !/החליף/.test(heardNew), 'a current model is not called old')
+ok(/לא מוגדר/.test(d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: null })), 'no transcription is said plainly')
+ok(!/תמלול/.test(d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null })), 'left out when not asked')
+const media = await import('./media.js')
+ok(typeof media.transcriber === 'function', 'media reports its transcriber')
 console.log(`doctor: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
