@@ -20,6 +20,7 @@ import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
 import { phoneEnabled, phoneKeepAlive } from './phone.js'
 import { eveningPrep, dayPrep, staleLeave } from './prep.js'
 import { nightlyReview } from './self-learn.js'
+import { missionTick } from './missions.js'
 import { mayReachOut, markReachedOut, takeDueLoop, followUpPrompt, checkInContext } from './proactive.js'
 import * as schoolwork from './schoolwork.js'
 
@@ -480,7 +481,7 @@ async function news(notify) {
 }
 
 // One round, in order. The homework summary comes after Webtop and Classroom, so a read due this round is already in.
-const JOBS = [reminders, tasks, watchers, webtop, webtopUpdates, googleHome, phoneLink, lessonReminders, mail, calendar, googleCalendar, homework, schoolwork.schoolworkJob, weekly, (n) => costTick(n), news, followUps, checkIn, study, () => eveningPrep(), () => dayPrep(), () => nightlyReview()]
+const JOBS = [reminders, tasks, watchers, webtop, webtopUpdates, googleHome, phoneLink, lessonReminders, mail, calendar, googleCalendar, homework, schoolwork.schoolworkJob, weekly, (n) => costTick(n), news, followUps, checkIn, study, () => eveningPrep(), () => dayPrep(), () => nightlyReview(), (n) => missionTick(n)]
 
 // runTask(instruction) => Promise<string>: runs the agent on a scheduled instruction, returns what to send ('' for nothing).
 export function startScheduler(notify, runTask = async () => '', monitoring = { handleEvent: async () => ({}), tick: async () => {} }) {

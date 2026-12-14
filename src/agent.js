@@ -34,6 +34,7 @@ import { tryOrchestrateAgentTeam } from './agent-team/orchestrator.js'
 import { crewOn } from './crew-config.js'
 import { agentRules, planBlock, looksLikeGoal, needsVerify, verifyPrompt, planText, savedPlan, keepPlan, clearPlan } from './planner.js'
 import { proactiveRules, loopsBlock, noteUserMessage, returnBlock } from './proactive.js'
+import { missionsBlock } from './missions.js'
 import { sentNotesBlock } from './sent-notes.js'
 import { checkLinks } from './links.js'
 import { conduct } from './team/conductor.js'
@@ -660,7 +661,7 @@ async function work(messages, ctx, scaffold) {
   const learning = isolated ? '' : [rulesBlock({ english: config.llm.light }), learningBlock(recall, { english: config.llm.light })].filter(Boolean).join('\n\n')
   // What he left open, so a message that settles one closes it. Read once per turn: open_loop answers for itself.
   // What Helper sent him on its own in the last hours (src/sent-notes.js), so "מה זה?" after a reminder is understood.
-  const loops = isolated ? '' : [returnBlock(config.llm.light), sentNotesBlock(config.llm.light), loopsBlock(config.llm.light)].filter(Boolean).join('\n')
+  const loops = isolated ? '' : [returnBlock(config.llm.light), sentNotesBlock(config.llm.light), loopsBlock(config.llm.light), missionsBlock(config.llm.light)].filter(Boolean).join('\n')
   // Today, ready-made (src/day-note.js): "מה יש לי היום" answered with no tool round. Read once per turn.
   const today = isolated ? '' : dayNoteBlock(await sharedDayNote().catch(() => null), config.llm.light)
   // A background task is long work by definition; a scheduled check is usually one lookup.
@@ -908,6 +909,11 @@ export async function runBackground(title, instruction, ctx) {
 // One member of a team Helper put together for a goal (src/crew.js): its own conversation with Helper's tools,
 // memory and lessons, nothing added to the chat history (the team's one answer is). ctx.gate keeps it to tools
 // that need no approval.
+// A long mission that finished (src/missions.js): its answer joins the conversation like a background task's.
+export function noteMission(title, reply) {
+  addOwnTurn({ kind: 'job', failed: false, title: label(title) }, `[משימה ארוכה הסתיימה: ${label(title)}]`, reply)
+}
+
 export async function runAgent(prompt, ctx) {
   return (await converse([{ role: 'user', content: prompt }], ctx)).trim()
 }

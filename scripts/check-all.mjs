@@ -32,6 +32,7 @@ const TESTS = [
   'src/reaction-answer-selftest.js',
   'src/learning-selftest.js',
   'src/self-learn-selftest.js',
+  'src/missions-selftest.js',
   'src/near-miss-selftest.js',
   'src/audit-selftest.js',
   'src/fast-commands-selftest.js',

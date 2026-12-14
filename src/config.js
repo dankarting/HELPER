@@ -299,6 +299,10 @@ const build = () => ({
   // The share of answers a free model checks (0 = none, 1 = every one).
   selfReviewRate: Math.min(1, Math.max(0, Number(env('SELF_REVIEW_RATE', '0.3')) || 0)),
   // When the nightly review runs (HH:MM, his time). off = no nightly review.
+  // Long missions Helper works on by itself, round after round, until done (src/missions.js). MISSIONS=off hides it.
+  missions: env('MISSIONS', 'on').toLowerCase() !== 'off',
+  missionMaxRounds: Math.min(40, Math.max(2, Number(env('MISSION_MAX_ROUNDS', '10')) || 10)),
+  missionMaxHours: Math.min(24, Math.max(1, Number(env('MISSION_MAX_HOURS', '8')) || 8)),
   selfReviewAt: ((v) => (v.toLowerCase() === 'off' ? '' : v))(env('SELF_REVIEW_AT', '04:30')),
   // One Hebrew WhatsApp note after a deploy. UPDATE_NOTES=off skips it; anything else (including unset) sends.
   updateNotes: !['off', '0', 'false', 'no'].includes(env('UPDATE_NOTES', 'on').toLowerCase()),

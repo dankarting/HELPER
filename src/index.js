@@ -6,7 +6,8 @@ import { config, DATA_DIR } from './config.js'
 import { lockHeldByOther } from './instance-lock.js'
 import { state, save } from './store.js'
 import { startWhatsApp } from './whatsapp.js'
-import { runTurn, runTask, runBackground, runIsolated, resetHistory, compact, setSettingsUrl, backgroundDone, recoverConversation, recoveryNotice } from './agent.js'
+import { runTurn, runTask, runBackground, runIsolated, resetHistory, compact, setSettingsUrl, backgroundDone, recoverConversation, recoveryNotice, noteMission } from './agent.js'
+import { setMissionHooks } from './missions.js'
 import { startJob, stopJobs, jobsText, listJobs, interruptedJobs } from './jobs.js'
 import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
@@ -820,6 +821,8 @@ function notify(text, urgent = false, key, kindName) {
   monitoring.addNote(text)
   return Promise.resolve()
 }
+// Long missions ask for approval the usual way and join the conversation when done (src/missions.js).
+setMissionHooks({ confirm: (q, media) => confirm(q, media), noteDone: noteMission })
 startScheduler(notify, scheduledTask, monitoring)
 
 // One notice per incident of messages that were mid-handling (src/inflight.js), and one for an Instinct conversation

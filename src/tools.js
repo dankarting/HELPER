@@ -66,6 +66,7 @@ import { DESIGN_PROMPT } from './discord-guild.js'
 import { llm, chatModel } from './llm.js'
 import { instinctTool, instinctChatTool } from './instinct.js'
 import { crewTool } from './crew.js'
+import { missionTool } from './missions.js'
 import { loopTool } from './proactive.js'
 import { birdEnabled, sendWhatsAppTemplate, sendWhatsAppText, toE164, templateParams } from './bird.js'
 import { spokenWhen } from './when-text.js'
@@ -781,6 +782,8 @@ tools.push(planTool)
 tools.push(instinctTool, instinctChatTool)
 // Helper's own team of agents for a big goal (src/crew.js). CREW=off hides it.
 tools.push(crewTool)
+// Long missions Helper keeps at round after round until done (src/missions.js). MISSIONS=off hides it.
+tools.push(missionTool)
 // Helper's notebook of what he left open, so it can come back to it (src/proactive.js).
 tools.push(loopTool)
 
@@ -826,6 +829,7 @@ const BRIEF = {
   find_flights: 'Real flight prices: cheapest dates in a range (a month or two), live offers with times, stops and layover length, or the cheapest destinations when "to" is empty. Sends him a picture of the options. Missing destination or trip length: ask ONE question first. After: one line, which option and why.',
   whatsapp_groups: 'WhatsApp groups he is in. read = the actual text written in a group; use for questions about what someone wrote, e.g. was there a quiz/test in X. Pass group, hours (default 48) and query. Do not say you cannot read group messages. missed = important items only. status = every group name. on/off only when he asks.',
   school_homework: 'Open homework/assignments from Classroom, Webtop and his chosen school groups together. list = what is open (due, source, confidence, what was not checked); status = sources and freshness; done = he said he finished item N (marks it in Helper only); undo; forget only when he asks. Never say there is no homework when a source was not checked.',
+  long_goal: 'A long mission you work on alone, round after round, until it is really done (hours, survives a restart): big research, many-step process, keep trying until it works. start with the full goal and what is known; tell him in one line you are on it. status; answer = his reply to a mission question (id); stop (id). Not for a quick question, not for a one-off multi-part plan (team_up).',
   open_loop: 'Notebook of what he left open. add (no need to ask) when he will deal with it later, waits for someone, or a task stays half done, with follow_up_when; close once settled; list.',
   update_plan: 'Plan for a goal of several stages: goal, steps with status (pending/doing/done/skipped/blocked), done_when. Call before acting and again as steps change, with the whole list. Not for a simple question.',
   remember: 'Save a lasting fact about the user.',
