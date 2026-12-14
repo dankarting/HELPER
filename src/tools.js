@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { humanError } from './style.js'
+import { humanError, styleGuardOn } from './style.js'
 import { config, DATA_DIR } from './config.js'
 import { state, save, newId } from './store.js'
 import { webSearch, fetchPage } from './web.js'
@@ -125,7 +125,8 @@ export const tools = [
       state.reminders.push({ id, text, at: at.toISOString(), repeat })
       save()
       const every = repeat === 'daily' ? ', וחוזרת כל יום' : repeat === 'weekly' ? ', וחוזרת כל שבוע' : ''
-      return `נקבעה ל${spokenWhen(at)}${every}. (מזהה ${id}, רק לביטול. לא לכתוב לו אותו.)`
+      // "נקבעה: ביום שלישי ב-8:00", not "נקבעה לביום שלישי" or "לבעוד 5 דקות", which the reply could copy.
+      return `${styleGuardOn() ? 'נקבעה: ' : 'נקבעה ל'}${spokenWhen(at)}${every}. (מזהה ${id}, רק לביטול. לא לכתוב לו אותו.)`
     },
   },
   {

@@ -42,8 +42,16 @@ const future = new Date(Date.now() + 26 * 3600000)
 const pad = (n) => String(n).padStart(2, '0')
 const local = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 const said = await tool('add_reminder').run({ text: 'לקחת כביסה', when: local(future) })
-ok(said.startsWith('נקבעה ל') && !said.includes('#') && !/:\d\d:\d\d/.test(said), `the reminder answer reads like speech: ${said}`)
+ok(said.startsWith('נקבעה: ') && !said.includes('לביום') && !said.includes('לבעוד') && !said.includes('#') && !/:\d\d:\d\d/.test(said), `the reminder answer reads like speech: ${said}`)
 ok(said.includes('לא לכתוב לו'), 'the id is marked as not for him')
+{
+  const soon = await tool('add_reminder').run({ text: 'לכבות את הגז', when: local(new Date(Date.now() + 10 * 60000)) })
+  ok(soon.startsWith('נקבעה: בעוד'), `in ten minutes reads "נקבעה: בעוד", not "לבעוד": ${soon}`)
+  process.env.STYLE_GUARD = 'off'
+  ok((await tool('add_reminder').run({ text: 'x', when: local(future) })).startsWith('נקבעה ל'), 'STYLE_GUARD=off: as before')
+  delete process.env.STYLE_GUARD
+  state.reminders = state.reminders.slice(0, 1)
+}
 ok(state.reminders.length === 1, 'the reminder is kept')
 const daily = await tool('add_reminder').run({ text: 'כדור', when: local(future), repeat: 'daily' })
 ok(daily.includes('כל יום'), 'a daily reminder says so')
