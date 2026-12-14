@@ -53,6 +53,95 @@ async function defaultLoad() {
 
 // 48 kHz stereo 16-bit PCM (what Discord's Opus decodes to) into a 16 kHz mono WAV, small enough to send fast.
 // Averaging three samples is a crude low-pass before dropping two of them; plenty for speech recognition.
+// DISCORD_CLEAN_AUDIO=off goes back to the plain conversion below. DISCORD_END_SILENCE_MS (500 to 4000) is how long a
+// pause ends a sentence, for someone who pauses to think mid-sentence.
+export const cleanAudioOn = () => String(process.env.DISCORD_CLEAN_AUDIO || '').toLowerCase() !== 'off'
+export function endSilenceMs() {
+  const n = Number(process.env.DISCORD_END_SILENCE_MS)
+  return Number.isFinite(n) && n >= 500 && n <= 4000 ? n : END_SILENCE_MS
+}
+
+// A real low-pass before going from 48 kHz to 16 kHz: a 63-tap windowed-sinc filter at 7 kHz. Averaging three
+// samples (below) lets the hiss of "ש", "ס", "צ" and the mic's noise above 8 kHz fold down into the speech band,
+// which is part of why Discord calls were misheard more than WhatsApp voice notes.
+const TAPS = (() => {
+  const N = 63
+  const fc = 7000 / 48000
+  const taps = []
+  let sum = 0
+  for (let i = 0; i < N; i++) {
+    const m = i - (N - 1) / 2
+    const sinc = m === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * m) / (Math.PI * m)
+    const win = 0.42 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)) + 0.08 * Math.cos((4 * Math.PI * i) / (N - 1))
+    taps.push(sinc * win)
+    sum += sinc * win
+  }
+  return taps.map((x) => x / sum)
+})()
+
+function wavOf(samples) {
+  const out = Buffer.alloc(44 + samples.length * 2)
+  for (let k = 0; k < samples.length; k++) out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[k] * 32767))), 44 + k * 2)
+  out.write('RIFF', 0)
+  out.writeUInt32LE(36 + samples.length * 2, 4)
+  out.write('WAVE', 8)
+  out.write('fmt ', 12)
+  out.writeUInt32LE(16, 16)
+  out.writeUInt16LE(1, 20)
+  out.writeUInt16LE(1, 22)
+  out.writeUInt32LE(16000, 24)
+  out.writeUInt32LE(32000, 28)
+  out.writeUInt16LE(2, 32)
+  out.writeUInt16LE(16, 34)
+  out.write('data', 36)
+  out.writeUInt32LE(samples.length * 2, 40)
+  return out
+}
+
+// What speech-to-text hears best: 16 kHz mono, filtered properly, the silence before and after cut (a quarter second
+// kept on each side), and a quiet mic brought up to a normal level (at most 8 times louder, never quieter).
+export function speechWav(pcm) {
+  const frames = Math.floor(pcm.length / 4)
+  const mono = new Float32Array(frames)
+  for (let k = 0; k < frames; k++) mono[k] = (pcm.readInt16LE(k * 4) + pcm.readInt16LE(k * 4 + 2)) / 65536
+  const n = Math.floor(frames / 3)
+  const half = (TAPS.length - 1) / 2
+  let out = new Float32Array(n)
+  for (let k = 0; k < n; k++) {
+    const c = k * 3
+    let acc = 0
+    for (let t = 0; t < TAPS.length; t++) {
+      const i = c + t - half
+      if (i >= 0 && i < frames) acc += TAPS[t] * mono[i]
+    }
+    out[k] = acc
+  }
+  // Trim: 20 ms windows, "speech" is louder than a tenth of the loudest window (and than a floor for hiss).
+  const W = 320
+  const levels = []
+  for (let k = 0; k < n; k += W) {
+    let e = 0
+    const end = Math.min(n, k + W)
+    for (let i = k; i < end; i++) e += out[i] * out[i]
+    levels.push(Math.sqrt(e / Math.max(1, end - k)))
+  }
+  const top = Math.max(0, ...levels)
+  const floor = Math.max(0.004, top * 0.1)
+  const first = levels.findIndex((l) => l >= floor)
+  if (first >= 0) {
+    const last = levels.length - 1 - [...levels].reverse().findIndex((l) => l >= floor)
+    const pad = 4000
+    out = out.slice(Math.max(0, first * W - pad), Math.min(n, (last + 1) * W + pad))
+  }
+  let peak = 0
+  for (const x of out) peak = Math.max(peak, Math.abs(x))
+  if (peak > 0.003 && peak < 0.89) {
+    const gain = Math.min(8, 0.89 / peak)
+    for (let k = 0; k < out.length; k++) out[k] *= gain
+  }
+  return wavOf(out)
+}
+
 export function toWav16kMono(pcm) {
   const frames = Math.floor(pcm.length / 4)
   const n = Math.floor(frames / 3)
@@ -230,7 +319,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     const v = lib
     const here = call
     here.capturing = true
-    const opus = here.conn.receiver.subscribe(userId, { end: { behavior: v.EndBehaviorType.AfterSilence, duration: END_SILENCE_MS } })
+    const opus = here.conn.receiver.subscribe(userId, { end: { behavior: v.EndBehaviorType.AfterSilence, duration: cleanAudioOn() ? endSilenceMs() : END_SILENCE_MS } })
     const decoder = new v.prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 })
     const chunks = []
     let size = 0
@@ -245,7 +334,11 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       // He is really talking over Helper (not a click or a breath): Helper stops and listens.
       if (loud === BARGE_IN_FRAMES && here.player.state?.status === v.AudioPlayerStatus.Playing) here.player.stop(true)
     })
+    let finished = false
     const done = () => {
+      if (finished) return
+      finished = true
+      clearTimeout(guard)
       here.capturing = false
       const seconds = size / (48000 * 4)
       const st = here.stats || { packets: 0, dave: 0 }
@@ -253,7 +346,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       if (seconds < MIN_UTTERANCE_S) return
       if (loud < MIN_SPEECH_FRAMES) return log(`voice: ignored ${seconds.toFixed(1)}s of quiet sound (no speech)`)
       const pcm = Buffer.concat(chunks)
-      const wav = toWav16kMono(pcm)
+      const wav = cleanAudioOn() ? speechWav(pcm) : toWav16kMono(pcm)
       const level = rms(pcm)
       log(`voice: heard ${seconds.toFixed(1)}s, ${st.packets} packets, level ${level.toFixed(3)}`)
       // The last utterance only, overwritten each time and inside the container: for checking what the bot heard.
@@ -262,6 +355,8 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     }
     decoder.once('end', done)
     decoder.once('error', (e) => {
+      finished = true
+      clearTimeout(guard)
       here.capturing = false
       log(`voice decode: ${e.message}`)
     })
@@ -277,6 +372,30 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
         cb(null, packet)
       },
     })
+    // A packet the receiver cannot read destroys its stream without ending the decoder. Before, that left the call
+    // "capturing" forever, so nothing he said afterwards was heard until /call again. Now what was heard so far is
+    // used, and the next sentence is heard as usual. A stream that never ends is cut at the limit.
+    // Ending the filter (not the decoder) lets every packet already on its way reach the decoder first.
+    const close = () => {
+      if (!filter.writableEnded) {
+        try {
+          filter.end()
+        } catch {}
+      }
+    }
+    const guard = setTimeout(() => {
+      log('voice: an utterance ran past the limit; using what was heard')
+      try {
+        opus.destroy?.()
+      } catch {}
+      close()
+    }, (MAX_UTTERANCE_S + 5) * 1000)
+    guard.unref?.()
+    opus.once?.('error', (e) => {
+      log(`voice receive: ${e.message}`)
+      if (cleanAudioOn()) close()
+    })
+    if (cleanAudioOn()) opus.once?.('close', close)
     here.stats = stats
     opus.pipe(filter).pipe(decoder)
   }

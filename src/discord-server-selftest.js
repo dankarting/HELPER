@@ -12,7 +12,7 @@ delete process.env.DISCORD_TOKEN
 delete process.env.DISCORD_OWNER_ID
 const { createCommands, COMMANDS, SHORTCUTS } = await import('./discord-commands.js')
 const { BLUEPRINTS, normalizeBlueprint, parseDesign, blueprintSummary, P, isDangerous, channelName } = await import('./discord-guild.js')
-const { createVoice, toWav16kMono, isRealSpeech, BARGE_IN_FRAMES } = await import('./discord-voice.js')
+const { createVoice, toWav16kMono, speechWav, endSilenceMs, isRealSpeech, BARGE_IN_FRAMES } = await import('./discord-voice.js')
 const { createDiscord } = await import('./discord.js')
 const { state } = await import('./store.js')
 let passed = 0
@@ -423,6 +423,55 @@ for (const [key, raw] of Object.entries(BLUEPRINTS)) {
   eq(wav.readUInt16LE(22), 1, 'mono')
   eq(wav.length, 44 + 16000 * 2)
 
+  // What speech-to-text gets from a Discord call: 16 kHz mono, filtered, silence cut, a quiet mic brought up.
+  const tone = (hz, seconds, amp, lead = 0, tail = 0) => {
+    const n = Math.round(48000 * (lead + seconds + tail))
+    const b = Buffer.alloc(n * 4)
+    for (let i = 0; i < n; i++) {
+      const t = i / 48000
+      const on = t >= lead && t < lead + seconds
+      const x = on ? Math.round(amp * 32767 * Math.sin(2 * Math.PI * hz * t)) : 0
+      b.writeInt16LE(x, i * 4)
+      b.writeInt16LE(x, i * 4 + 2)
+    }
+    return b
+  }
+  const level = (w) => {
+    let e = 0
+    const n = (w.length - 44) / 2
+    for (let i = 0; i < n; i++) e += (w.readInt16LE(44 + i * 2) / 32768) ** 2
+    return Math.sqrt(e / Math.max(1, n))
+  }
+  const clean = speechWav(tone(300, 1, 0.5))
+  eq([clean.toString('ascii', 0, 4), clean.readUInt32LE(24), clean.readUInt16LE(22), clean.readUInt32LE(40)], ['RIFF', 16000, 1, clean.length - 44], 'clean audio is a 16 kHz mono WAV')
+  // A 12 kHz hiss cannot exist at 16 kHz: averaging let it fold back into the speech band, the filter removes it.
+  const mix = (a, b) => {
+    const out = Buffer.alloc(a.length)
+    for (let i = 0; i < a.length; i += 2) out.writeInt16LE(a.readInt16LE(i) + b.readInt16LE(i), i)
+    return out
+  }
+  const hissOld = level(toWav16kMono(tone(12000, 1, 0.4)))
+  const voice = level(speechWav(tone(300, 1, 0.4)))
+  const voiceAndHiss = level(speechWav(mix(tone(300, 1, 0.4), tone(12000, 1, 0.4))))
+  ok(hissOld > 0.08, 'the old conversion lets high hiss through')
+  ok(Math.abs(voiceAndHiss - voice) / voice < 0.03, `the filter removes it (${voiceAndHiss.toFixed(3)} vs ${voice.toFixed(3)})`)
+  ok(level(speechWav(tone(300, 1, 0.5))) > 0.5, 'speech-band sound is kept')
+  // Two seconds of silence before and after are cut, keeping a quarter second on each side.
+  const trimmed = speechWav(tone(300, 1, 0.3, 2, 2))
+  const secs = (trimmed.length - 44) / 32000
+  ok(secs > 1.3 && secs < 1.7, `silence around the words is cut (${secs.toFixed(2)}s)`)
+  // A quiet mic is brought up to a normal level; never more than 8 times.
+  ok(level(speechWav(tone(300, 1, 0.05))) > 0.25, 'quiet speech is raised')
+  ok(level(speechWav(tone(300, 1, 0.01))) < 0.07, 'gain is capped at 8x')
+  ok(level(speechWav(Buffer.alloc(48000 * 4))) === 0, 'silence stays silence')
+  ok(speechWav(Buffer.alloc(0)).length === 44, 'empty audio is fine')
+  eq(endSilenceMs(), 1200, 'a 1.2 second pause ends a sentence by default')
+  process.env.DISCORD_END_SILENCE_MS = '2000'
+  eq(endSilenceMs(), 2000, 'the pause can be made longer')
+  process.env.DISCORD_END_SILENCE_MS = '50'
+  eq(endSilenceMs(), 1200, 'a pause outside 0.5 to 4 seconds is ignored')
+  delete process.env.DISCORD_END_SILENCE_MS
+
   const log = { joins: [], subs: [], plays: [], destroyed: 0, sent: [] }
   const lib = {
     VoiceConnectionStatus: { Ready: 'ready', Destroyed: 'destroyed', Disconnected: 'disconnected', Signalling: 'signalling', Connecting: 'connecting' },
@@ -525,6 +574,22 @@ for (const [key, raw] of Object.entries(BLUEPRINTS)) {
   await wait(20)
   eq(heard.length, turns, 'a "[sound]" transcript is ignored')
   sttSays = 'מה השעה'
+  // A packet the receiver could not read broke the stream mid-sentence. What was heard is still used, and the next
+  // sentence is heard too (before, the call stopped listening until it was started again).
+  const before = heard.length
+  log.conn.receiver.speaking.emit('start', OWNER)
+  for (const f of frames(50, 0.2)) log.stream.write(f)
+  await wait(5)
+  log.stream.destroy(new Error('Failed to decrypt packet'))
+  for (let i = 0; i < 50 && heard.length === before; i++) await wait(5)
+  eq(heard.length, before + 1, 'speech before a broken packet is still answered')
+  const subs = log.subs.length
+  log.conn.receiver.speaking.emit('start', OWNER)
+  eq(log.subs.length, subs + 1, 'and the call keeps listening after it')
+  await talk(frames(50, 0.2))
+  for (let i = 0; i < 50 && heard.length === before + 1; i++) await wait(5)
+  eq(heard.length, before + 2, 'the next sentence is heard')
+  await wait(20)
   ok(!isRealSpeech('(רעש)') && !isRealSpeech('♪ ♪') && !isRealSpeech('...') && isRealSpeech('תדליק אור'), 'real speech vs sound labels')
   // The owner moves rooms: the call follows.
   v.onVoiceStateUpdate({ guild_id: G, user_id: OWNER, channel_id: 'vc2' })
