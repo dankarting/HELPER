@@ -9,6 +9,7 @@ import { startWhatsApp } from './whatsapp.js'
 import { runTurn, runTask, runBackground, runIsolated, resetHistory, compact, setSettingsUrl, backgroundDone, recoverConversation, recoveryNotice, noteMission } from './agent.js'
 import { setMissionHooks } from './missions.js'
 import { startJob, stopJobs, jobsText, listJobs, interruptedJobs } from './jobs.js'
+import { resumeCut, resumedLine } from './job-resume.js'
 import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
 import * as inflight from './inflight.js'
@@ -667,7 +668,9 @@ function background(title, instruction, run) {
     (...args) => {
       avatarEvent('task-end')
       return done(...args)
-    }
+    },
+    // A task of Helper's own agent can be started again after a restart (src/job-resume.js).
+    run ? {} : { resume: instruction }
   )
   avatarEvent('task-start')
   return job
@@ -720,12 +723,15 @@ setInterval(() => backupTick((text) => notify(text)).catch((e) => console.log(`[
 setTimeout(() => backupTick((text) => notify(text)).catch(() => {}), 5 * 60000).unref()
 
 const cutShort = interruptedJobs()
+// Tasks cut in the last hours go on as long missions; the rest are reported as cut, as before (src/job-resume.js).
+const { resumed: resumedJobs, lost: lostJobs } = resumeCut(cutShort)
 // What a restart cut in the conversation itself (src/agent.js): a turn of his, results that waited for it, and the
 // tasks above. The history gets their status; he gets one more line only for a result that may not have reached him.
 const cutTalk = recoverConversation(cutShort)
 if (cutTalk.cutTurn || cutTalk.unsure.length) console.log(`[agent] אחרי הפעלה מחדש: ${cutTalk.cutTurn ? 'תור אחד נקטע, ' : ''}${cutTalk.unsure.length} תוצאות שלא ידוע אם הגיעו`)
 if (cutTalk.unsure.length) outbox.notify(recoveryNotice(cutTalk), true).catch(() => {})
-if (cutShort.length) outbox.notify(line('tasksCut', cutShort.map((j) => `"${j.title}"`).join(', '), cutShort.length > 1), true).catch(() => {})
+if (lostJobs.length) outbox.notify(line('tasksCut', lostJobs.map((j) => `"${j.title}"`).join(', '), lostJobs.length > 1), true).catch(() => {})
+if (resumedJobs.length) outbox.notify(resumedLine(resumedJobs)).catch(() => {})
 
 // WhatsApp cannot report its own outage, so after WHATSAPP_DOWN_ALERT_MIN minutes without it the alert goes out
 // through Discord, and WhatsApp itself says how long it was gone once it is back.

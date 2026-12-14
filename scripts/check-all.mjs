@@ -36,6 +36,7 @@ const TESTS = [
   'src/cross-check-selftest.js',
   'src/carry-on-selftest.js',
   'src/tool-find-selftest.js',
+  'src/job-resume-selftest.js',
   'src/near-miss-selftest.js',
   'src/audit-selftest.js',
   'src/fast-commands-selftest.js',

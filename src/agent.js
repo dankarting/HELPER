@@ -378,7 +378,8 @@ export function recoverConversation(interrupted = []) {
   }
   for (const j of interrupted) {
     const rec = { kind: 'job', failed: true, title: label(j.title) }
-    state.history.push({ role: 'user', content: ownMarker(rec) }, { role: 'assistant', content: 'המשימה נקטעה כי הופעלתי מחדש. היא לא הסתיימה, אין לה תוצאה, ולא התחלתי אותה שוב.' })
+    const said = j.resumed ? 'המשימה נקטעה כי הופעלתי מחדש. אני ממשיך אותה כמשימה ארוכה, והתוצאה תגיע כשתסתיים.' : 'המשימה נקטעה כי הופעלתי מחדש. היא לא הסתיימה, אין לה תוצאה, ולא התחלתי אותה שוב.'
+    state.history.push({ role: 'user', content: ownMarker(rec) }, { role: 'assistant', content: said })
   }
   trimHistory()
   save()

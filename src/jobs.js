@@ -10,7 +10,7 @@ const running = new Map() // id -> { id, title, startedAt, ac, step }
 let nextId = 1
 
 const persist = () => {
-  state.jobs = [...running.values()].map(({ id, title, startedAt }) => ({ id, title, startedAt }))
+  state.jobs = [...running.values()].map(({ id, title, startedAt, resume }) => ({ id, title, startedAt, ...(resume && { resume }) }))
   save()
 }
 
@@ -26,14 +26,15 @@ export function interruptedJobs() {
 
 // run(signal, setStep) => Promise<string>: the task's work. onDone(title, result | null, error | null) is called once.
 // Returns { id, title } or throws when too many are already running.
-export function startJob(title, run, onDone) {
+// meta.resume: the instruction, kept with the task so a restart can start it again (src/job-resume.js).
+export function startJob(title, run, onDone, meta = {}) {
   if (running.size >= MAX_RUNNING) {
     const names = [...running.values()].map((j) => `"${j.title}"`).join(' ו-')
     throw new Error(`כבר רצות ${running.size} משימות ברקע (${names}). אפשר לחכות שאחת תסתיים, או לעצור אחת.`)
   }
   const id = nextId++
   const ac = new AbortController()
-  const job = { id, title: String(title).slice(0, 60), startedAt: Date.now(), ac, step: '' }
+  const job = { id, title: String(title).slice(0, 60), startedAt: Date.now(), ac, step: '', ...(meta.resume && { resume: String(meta.resume).slice(0, 1500) }) }
   running.set(id, job)
   persist()
   const limit = setTimeout(() => ac.abort(new Error('timeout')), MAX_MINUTES * 60000)
