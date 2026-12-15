@@ -191,6 +191,26 @@ ok(/מבחן בתנ"ך/.test(await tool.run({ action: 'list' }, {}, { now })), '
   ok(x.examBriefLines(dayBefore).length === 0, 'BRIEF_EXAMS=off: none')
   delete process.env.BRIEF_EXAMS
 }
+// The afternoon of the exam: one question, how did it go.
+{
+  const e = state.examPrep.exams[0]
+  const day = (h) => new Date(`${e.date}T${String(h).padStart(2, '0')}:00`)
+  const sent = []
+  const notify = async (text, urgent, key) => sent.push({ text, key })
+  state.owner ??= { jid: 'me' }
+  const had = state.examPrep.askedDay
+  delete state.examPrep.askedDay
+  ok((await x.examFollowUpJob(notify, day(12))) === null && !sent.length, 'not before 16:00')
+  const t = await x.examFollowUpJob(notify, day(17))
+  ok(sent.length === 1 && t.startsWith('איך הלך') && t.includes(e.title) && t.endsWith('?'), `asked once: ${t}`)
+  ok((await x.examFollowUpJob(notify, day(19))) === null && sent.length === 1, 'once a day')
+  ok(x.followUpText([{ title: 'מבחן בתנ"ך' }, { title: 'בוחן אנגלית' }]) === 'איך הלכו היום במבחן בתנ"ך ובבוחן אנגלית?', 'two exams in one question')
+  delete state.examPrep.askedDay
+  process.env.EXAM_FOLLOWUP = 'off'
+  ok((await x.examFollowUpJob(notify, day(17))) === null && sent.length === 1, 'EXAM_FOLLOWUP=off: not asked')
+  delete process.env.EXAM_FOLLOWUP
+  state.examPrep.askedDay = had
+}
 delete state.examPrep
 ok(/עוד לא הכנתי/.test(await tool.run({ action: 'quiz' }, {}, { now })), 'quiz with nothing prepared says so')
 

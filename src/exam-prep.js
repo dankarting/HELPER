@@ -271,6 +271,32 @@ export async function examPrepJob(notify, now = new Date(), deps = {}) {
   }
 }
 
+// The afternoon of an exam day (16:00 to 21:00, outside quiet hours), one short question: how did it go. Once a day,
+// all of that day's exams in one message. His answer is an ordinary message, so what he says is remembered like any
+// other fact. EXAM_FOLLOWUP=off: never asked.
+export const examFollowUpOn = () => examPrepOn() && String(process.env.EXAM_FOLLOWUP || '').toLowerCase() !== 'off'
+const inExam = (title) => `ב${title}`
+export function followUpText(exams = []) {
+  if (!exams.length) return ''
+  if (exams.length === 1) return `איך הלך היום ${inExam(exams[0].title)}?`
+  return `איך הלכו היום ${exams.map((e) => inExam(e.title)).join(' ו')}?`
+}
+export async function examFollowUpJob(notify, now = new Date()) {
+  if (!examFollowUpOn() || !state.owner) return null
+  const h = now.getHours()
+  if (h < 16 || h >= 21 || inQuietHours(now)) return null
+  const b = box()
+  const today = dayKey(now)
+  if (b.askedDay === today) return null
+  const exams = b.exams.filter((e) => e.date === today)
+  if (!exams.length) return null
+  b.askedDay = today
+  save()
+  const text = followUpText(exams.slice(0, 3))
+  await notify(text, false, `exam-followup:${today}`)
+  return text
+}
+
 // The exam he most likely means: by words in the title, else the nearest prepared one.
 export function findPrepared(query = '', now = new Date()) {
   const b = box()

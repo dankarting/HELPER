@@ -17,7 +17,7 @@ import { lateNote } from './when-text.js'
 import { openGaps, clearGaps, proposeSkill } from './skills.js'
 import { learnerBackend, research } from './learner.js'
 import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
-import { examPrepJob } from './exam-prep.js'
+import { examPrepJob, examFollowUpJob } from './exam-prep.js'
 import { phoneEnabled, phoneKeepAlive } from './phone.js'
 import { eveningPrep, dayPrep, staleLeave } from './prep.js'
 import { nightlyReview } from './self-learn.js'
@@ -482,7 +482,7 @@ async function news(notify) {
 }
 
 // One round, in order. The homework summary comes after Webtop and Classroom, so a read due this round is already in.
-const JOBS = [reminders, tasks, watchers, webtop, webtopUpdates, googleHome, phoneLink, lessonReminders, mail, calendar, googleCalendar, homework, schoolwork.schoolworkJob, weekly, (n) => costTick(n), news, followUps, checkIn, study, () => eveningPrep(), () => dayPrep(), () => nightlyReview(), (n) => missionTick(n), (n) => examPrepJob(n)]
+const JOBS = [reminders, tasks, watchers, webtop, webtopUpdates, googleHome, phoneLink, lessonReminders, mail, calendar, googleCalendar, homework, schoolwork.schoolworkJob, weekly, (n) => costTick(n), news, followUps, checkIn, study, () => eveningPrep(), () => dayPrep(), () => nightlyReview(), (n) => missionTick(n), (n) => examPrepJob(n), (n) => examFollowUpJob(n)]
 
 // runTask(instruction) => Promise<string>: runs the agent on a scheduled instruction, returns what to send ('' for nothing).
 export function startScheduler(notify, runTask = async () => '', monitoring = { handleEvent: async () => ({}), tick: async () => {} }) {
