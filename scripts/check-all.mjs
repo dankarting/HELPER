@@ -109,6 +109,7 @@ const TESTS = [
   'src/bird-selftest.js',
   'src/discord-selftest.js',
   'src/discord-server-selftest.js',
+  'src/discord-live-selftest.js',
   'src/opendata-selftest.js',
   'src/shopping-selftest.js',
   'src/obscura-selftest.js',

@@ -14,7 +14,7 @@ import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
 import * as inflight from './inflight.js'
 import { prepare, preparePhotos, speak, speakMp3, transcribeAudio, canHear, transcriber } from './media.js'
-import { sttLanguage, hearingPrompt } from './hearing.js'
+import { sttLanguage, hearingPrompt, vocabulary } from './hearing.js'
 import { prepareWhatsAppSpeech, deliverWhatsAppSpeech } from './whatsapp-speech.js'
 import { setLocation, isLiveUpdate } from './location.js'
 import { createOutbox } from './outbox.js'
@@ -56,6 +56,7 @@ import * as groups from './groups.js'
 import * as schoolwork from './schoolwork.js'
 import { groupAdders } from './group-tools.js'
 import { startDiscord } from './discord.js'
+import { liveOn, elevenLiveToken } from './discord-live.js'
 
 let reconciled = false
 import { scraplingEnabled, scraplingStatus } from './scrapling.js'
@@ -990,7 +991,11 @@ startDiscord({
   ask: (text, media) => bridgeAsk(text, { voice: false, source: 'discord', media }),
   askVoice: (text) => bridgeAsk(text, { voice: true, source: 'discord-voice' }),
   design: async (description) => (await llm([{ role: 'system', content: DESIGN_PROMPT }, { role: 'user', content: description }], null, chatModel(), undefined, { max_completion_tokens: 6000 })).content || '',
-  voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav', { language: process.env.DISCORD_STT_LANGUAGE ?? 'he', prompt: hearingPrompt() || 'שיחה בעברית עם העוזר האישי הלפר.' }), canHear, debugWav: '/tmp/helper-last-call.wav' },
+  voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav', { language: process.env.DISCORD_STT_LANGUAGE ?? 'he', prompt: hearingPrompt() || 'שיחה בעברית עם העוזר האישי הלפר.' }), canHear,
+    debugWav: '/tmp/helper-last-call.wav',
+    // DISCORD_LIVE=on: hear him as he talks, like a ChatGPT voice chat (src/discord-live.js). Needs ElevenLabs.
+    live: liveOn() && config.elevenlabs.apiKey ? { getToken: () => elevenLiveToken({ apiKey: config.elevenlabs.apiKey }), keyterms: () => ['הלפר', ...vocabulary()] } : null,
+  },
   tellOwner: (text) => {
     if (!state.owner) throw new Error('וואטסאפ עוד לא מקושר')
     return wa.send(state.owner.jid, text)

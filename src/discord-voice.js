@@ -8,6 +8,7 @@
 // opusscript and ffmpeg. It is loaded only when a call starts; without it, everything else still works.
 import { Readable, Transform } from 'node:stream'
 import { writeFile } from 'node:fs/promises'
+import { createLiveEar, createDownsampler, speechPieces } from './discord-live.js'
 
 const ROOM_NAME = '📞 שיחה עם הלפר'
 const MAX_UTTERANCE_S = 30
@@ -20,6 +21,11 @@ export const BARGE_IN_FRAMES = 25
 export const MIN_SPEECH_FRAMES = 15
 // A pause this long ends the sentence. Shorter pauses (thinking mid-sentence) stay in the same utterance.
 const END_SILENCE_MS = 1200
+// Live listening (DISCORD_LIVE=on, src/discord-live.js): after the model closes a turn, a moment to see whether he
+// goes on talking, so "תגיד לי... מה השעה" is one question, not two.
+const LIVE_GRACE_MS = 300
+// In live listening, packets further apart than this are separate bursts of sound (for the barge-in count).
+const BURST_GAP_MS = 300
 
 // What speech-to-text writes for a sound that is not words: "[צליל של מקלדת]", "(רעש)", "♪". Not a turn.
 export function isRealSpeech(text) {
@@ -64,7 +70,7 @@ export function endSilenceMs() {
 // A real low-pass before going from 48 kHz to 16 kHz: a 63-tap windowed-sinc filter at 7 kHz. Averaging three
 // samples (below) lets the hiss of "ש", "ס", "צ" and the mic's noise above 8 kHz fold down into the speech band,
 // which is part of why Discord calls were misheard more than WhatsApp voice notes.
-const TAPS = (() => {
+export const TAPS = (() => {
   const N = 63
   const fc = 7000 / 48000
   const taps = []
@@ -170,7 +176,8 @@ export function toWav16kMono(pcm) {
   return out
 }
 
-export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000, debugWav = '' }) {
+// live: null for the recorded way only, or { getToken, keyterms, WebSocketImpl?, cfg? } to listen live (discord-live.js).
+export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000, debugWav = '', live = null }) {
   const guilds = new Map() // id -> { id, name, channels: Map(id -> { name, type }), voice: Map(userId -> channelId) }
   const adapters = new Map()
   let lib = null
@@ -263,6 +270,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     const player = v.createAudioPlayer({ behaviors: { noSubscriber: v.NoSubscriberBehavior.Pause } })
     conn.subscribe(player)
     call = { guildId, channelId, conn, player, capturing: false, alone: 0, timer: null }
+    if (live && canHear()) startEar(call)
     state.discordCallGuild = guildId
     save()
     conn.on('stateChange', (_, next) => {
@@ -297,6 +305,11 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
   function cleanup() {
     if (!call) return
     clearInterval(call.timer)
+    clearTimeout(call.grace)
+    call.ear?.stop()
+    try {
+      call.liveStream?.destroy?.()
+    } catch {}
     try {
       call.player.stop(true)
     } catch {}
@@ -313,9 +326,135 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     return true
   }
 
+  // ---------- live listening (DISCORD_LIVE=on) ----------
+  function startEar(here) {
+    here.lastReply = ''
+    here.pending = ''
+    here.turnSeq = 0
+    here.ear = createLiveEar({
+      getToken: live.getToken,
+      keyterms: live.keyterms || (() => []),
+      previousText: () => here.lastReply,
+      WebSocketImpl: live.WebSocketImpl,
+      cfg: live.cfg,
+      log,
+      onPartial: (text) => {
+        if (call !== here || !isRealSpeech(text)) return
+        // He is talking: Helper stops, and a turn the model just closed waits for the rest of the sentence.
+        if (here.player.state?.status === lib?.AudioPlayerStatus?.Playing) cut(here)
+        if (here.grace) {
+          clearTimeout(here.grace)
+          here.grace = null
+        }
+      },
+      onCommit: (text) => {
+        if (call !== here) return
+        log(`voice: understood (live) "${text.slice(0, 120)}"`)
+        if (!isRealSpeech(text)) return
+        here.pending = here.pending ? `${here.pending} ${text}` : text
+        clearTimeout(here.grace)
+        here.grace = setTimeout(() => {
+          here.grace = null
+          const said = here.pending
+          here.pending = ''
+          if (!said || call !== here) return
+          const seq = ++here.turnSeq
+          turns = turns.then(() => liveTurn(here, said, seq)).catch((e) => log(`voice turn: ${e.message}`))
+        }, LIVE_GRACE_MS)
+        here.grace.unref?.()
+      },
+      onFatal: (why) => {
+        if (call !== here) return
+        log(`voice: live listening stopped (${why}); back to recording each sentence`)
+        try {
+          here.liveStream?.destroy?.()
+        } catch {}
+        here.liveStream = null
+      },
+    })
+    here.ear.warm()
+  }
+
+  function cut(here) {
+    here.cut = true
+    try {
+      here.player.stop(true)
+    } catch {}
+  }
+
+  // One stream of his voice for as long as it lasts, fed to the live ear as it arrives.
+  function liveListen(userId) {
+    const v = lib
+    const here = call
+    if (here.liveStream) return
+    const opus = here.conn.receiver.subscribe(userId, { end: { behavior: v.EndBehaviorType.Manual ?? v.EndBehaviorType.AfterSilence, duration: 60000 } })
+    here.liveStream = opus
+    const decoder = new v.prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 })
+    const down = createDownsampler(TAPS)
+    let loud = 0
+    let lastAt = 0
+    decoder.on('data', (c) => {
+      if (call !== here || !here.ear || here.ear.dead) return
+      here.ear.feed(down.push(c))
+      const t = Date.now()
+      if (t - lastAt > BURST_GAP_MS) loud = 0
+      lastAt = t
+      if (rms(c) >= SPEECH_LEVEL) loud++
+      if (loud === BARGE_IN_FRAMES && here.player.state?.status === v.AudioPlayerStatus.Playing) cut(here)
+    })
+    const stats = { packets: 0, dave: 0 }
+    const filter = new Transform({
+      objectMode: true,
+      transform(packet, _enc, cb) {
+        stats.packets++
+        if (isDaveFrame(packet)) {
+          stats.dave++
+          return cb()
+        }
+        cb(null, packet)
+      },
+    })
+    const ended = () => {
+      if (here.liveStream === opus) here.liveStream = null
+      if (stats.dave) log(`voice: ${stats.dave}/${stats.packets} packets were still end-to-end encrypted (DAVE) and were dropped`)
+      if (!filter.writableEnded) {
+        try {
+          filter.end()
+        } catch {}
+      }
+    }
+    decoder.once('error', (e) => {
+      log(`voice decode: ${e.message}`)
+      ended()
+      try {
+        opus.destroy?.()
+      } catch {}
+    })
+    opus.once?.('error', (e) => {
+      log(`voice receive: ${e.message}`)
+      ended()
+    })
+    opus.once?.('close', ended)
+    opus.once?.('end', ended)
+    opus.pipe(filter).pipe(decoder)
+  }
+
+  async function liveTurn(here, text, seq) {
+    if (call !== here) return
+    const reply = await ask(text)
+    // He said more while Helper was thinking: that newer turn gets the answer; this one is not read out over him.
+    if (call !== here || seq !== here.turnSeq || here.pending) return log('voice: a newer turn came in; skipping the older answer aloud')
+    if (reply) {
+      here.lastReply = String(reply)
+      await speak(reply)
+    }
+  }
+
   function onSpeaking(userId) {
     // Only the owner is ever heard. Other people in the room are not decoded, recorded or transcribed.
-    if (!call || userId !== ownerId() || call.capturing) return
+    if (!call || userId !== ownerId()) return
+    if (call.ear && !call.ear.dead) return liveListen(userId)
+    if (call.capturing) return
     const v = lib
     const here = call
     here.capturing = true
@@ -418,6 +557,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
   async function speak(text) {
     if (!call) return false
     const v = await library()
+    if (call.ear && !call.ear.dead) return speakInPieces(v, text)
     const mp3 = await speakMp3(text)
     if (!mp3 || !call) return false
     const player = call.player
@@ -427,6 +567,29 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       await v.entersState(player, v.AudioPlayerStatus.Playing, 10000)
       await v.entersState(player, v.AudioPlayerStatus.Idle, 180000)
     } catch {}
+    return true
+  }
+
+  // Live mode: the first sentence is said while the rest is still being made into sound, and he can cut in anywhere.
+  async function speakInPieces(v, text) {
+    const here = call
+    here.cut = false
+    const pieces = speechPieces(text)
+    if (!pieces.length) return false
+    const make = (t) => Promise.resolve().then(() => speakMp3(t)).catch(() => null)
+    let next = make(pieces[0])
+    for (let i = 0; i < pieces.length; i++) {
+      const mp3 = await next
+      next = i + 1 < pieces.length ? make(pieces[i + 1]) : null
+      if (call !== here || here.cut) break
+      if (!mp3) continue
+      here.player.play(v.createAudioResource(Readable.from([mp3])))
+      try {
+        await v.entersState(here.player, v.AudioPlayerStatus.Playing, 10000)
+        await v.entersState(here.player, v.AudioPlayerStatus.Idle, 180000)
+      } catch {}
+      if (here.cut) break
+    }
     return true
   }
 
@@ -482,7 +645,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     connected: () => Boolean(call),
     guilds: () => [...guilds.values()].map((g) => ({ id: g.id, name: g.name })),
     ownerVoice,
-    status: () => ({ available: !libError, reason: libError, guildId: call?.guildId || '', channelId: call?.channelId || '', listening: Boolean(call) && canHear() }),
+    status: () => ({ available: !libError, reason: libError, guildId: call?.guildId || '', channelId: call?.channelId || '', listening: Boolean(call) && canHear(), live: Boolean(call?.ear && !call.ear.dead) }),
     _turn: turn,
     _speaking: onSpeaking,
   }
