@@ -131,6 +131,10 @@ const build = () => ({
   // PREP_DROP_GONE=off: a leave reminder stays even when its meeting was taken off the calendar. On, the next look
   // (morning, every 3 hours, evening) drops it, but only when every calendar answered and the event is gone that day.
   prepDropGone: env('PREP_DROP_GONE', 'on').toLowerCase() !== 'off',
+  // PREP_JOIN=off: no reminder before an online meeting. On, a Zoom, Meet or Teams meeting on the calendar gets a
+  // reminder PREP_JOIN_MIN minutes before (default 5) with its join link, set by the same looks as the leave reminders.
+  prepJoin: env('PREP_JOIN', 'on').toLowerCase() !== 'off',
+  prepJoinMin: ((v) => (Number(v) >= 1 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_JOIN_MIN', '5')),
   prepFreshHours: ((v) => (v === 'off' ? 0 : Number(v) > 0 ? Number(v) : 12))(env('PREP_FRESH_HOURS', '12').toLowerCase()),
   anticipate: env('ANTICIPATE', 'on').toLowerCase() !== 'off',
   // The finishing rules (persona 3.1 and 3.2): define done, right source, check the source proves the exact claim,

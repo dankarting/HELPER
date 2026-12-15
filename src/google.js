@@ -261,8 +261,15 @@ export async function googleEvents(email, days) {
     start: new Date(e.start?.dateTime || `${e.start?.date}T00:00`),
     title: e.summary || '',
     location: e.location || '',
+    // The meeting's join link: Meet, another video service Google knows, or a link in the place or the notes.
+    link: e.hangoutLink || e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri || meetingLink(`${e.location || ''} ${e.description || ''}`),
     account: email,
   }))
+}
+
+// The first video-meeting link in a text (Zoom, Meet, Teams, Webex), or ''.
+export function meetingLink(text = '') {
+  return String(text).match(/https:\/\/[^\s<>"']*(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com)\/[^\s<>"']*/i)?.[0] || ''
 }
 
 // Events created or changed since `sinceIso`: one small request, cheap enough to make every minute.

@@ -202,6 +202,34 @@ delete process.env.STYLE_GUARD
   ok(none.complete === false && none.events.length === 0, 'no calendar at all is never a whole list')
 }
 
+// An online meeting: a reminder 5 minutes before, with its join link (PREP_JOIN).
+{
+  const keep = state.reminders
+  state.reminders = []
+  const z = { uid: 'z', start: at(17), title: 'שיעור באנגלית', location: '', link: 'https://us02web.zoom.us/j/123' }
+  const lines = await prepareDay(now, { fetchFn: async () => assert.fail('no map lookup for an online meeting'), events: [z] })
+  ok(lines.length === 1 && lines[0].includes('16:55') && lines[0].includes('להצטרף לשיעור באנגלית'), `a line for it: ${lines[0]}`)
+  ok(state.reminders.length === 1 && state.reminders[0].text.includes('https://us02web.zoom.us/j/123') && state.reminders[0].text.startsWith("בעוד 5 דק'"), `the reminder carries the link: ${state.reminders[0].text}`)
+  ok((await prepareDay(now, { fetchFn, events: [z] })).length === 0 && state.reminders.length === 1, 'set once')
+  await prepareDay(now, { fetchFn, events: [{ ...z, start: at(18) }] })
+  ok(state.reminders.length === 1 && new Date(state.reminders[0].at).getHours() === 17 && new Date(state.reminders[0].at).getMinutes() === 55, 'moved to 18:00: the reminder moves too')
+  await prepareDay(now, { fetchFn, events: [{ uid: 'q', start: at(12), title: 'אחר', location: '' }], complete: true })
+  ok(state.reminders.length === 0 && preparedFor(now).some((l) => l.includes('להצטרף')), 'taken off the calendar: dropped, and the morning message says so')
+  state.prepDropped = []
+  ok((await prepareDay(now, { fetchFn, events: [{ ...z, uid: 'late', start: at(7, 33) }] })).length === 0, 'too close to start: nothing')
+  ok((await prepareDay(now, { fetchFn, events: [{ ...z, uid: 'night', start: at(23, 30) }] })).length === 0, 'in quiet hours: nothing')
+  state.reminders = [{ id: 'own', text: 'זום', at: at(16, 50).toISOString(), repeat: 'none' }]
+  ok((await prepareDay(now, { fetchFn, events: [z] })).length === 0, 'he already has a reminder just before it')
+  state.reminders = []
+  ok((await prepareDay(now, { fetchFn: async () => assert.fail('no lookup'), events: [{ uid: 'np', start: at(17), title: 'זום', location: '' }] })).length === 0, 'no link: nothing')
+  config.prepJoin = false
+  ok((await prepareDay(now, { fetchFn, events: [z] })).length === 0 && state.reminders.length === 0, 'PREP_JOIN=off: none')
+  config.prepJoin = true
+  const { meetingLink } = await import('./google.js')
+  ok(meetingLink('פרטים: https://meet.google.com/abc-defg-hij תודה') === 'https://meet.google.com/abc-defg-hij' && meetingLink('https://example.com/zoom') === '', 'the link is found in notes, and only a real meeting link counts')
+  state.reminders = keep
+}
+
 // A leave reminder that could only ring after its event began is dropped, not sent late (PREP_SKIP_LATE).
 {
   const { _test } = await import('./scheduler.js')

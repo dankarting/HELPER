@@ -1,6 +1,6 @@
 import ical from 'node-ical'
 import { config, calendarEnabled } from './config.js'
-import { googleAccounts, googleEnabled, googleEvents } from './google.js'
+import { googleAccounts, googleEnabled, googleEvents, meetingLink } from './google.js'
 
 export const calendarOn = () => calendarEnabled() || googleEnabled()
 
@@ -16,7 +16,7 @@ async function icsEvents(days) {
     const starts = ev.rrule ? ev.rrule.between(from, to, true) : [ev.start]
     for (const start of starts) {
       if (!start || start < from || start > to) continue
-      events.push({ uid: ev.uid || `${ev.summary}|${ev.start}`, start, title: ev.summary || '', location: ev.location || '' })
+      events.push({ uid: ev.uid || `${ev.summary}|${ev.start}`, start, title: ev.summary || '', location: ev.location || '', link: meetingLink(`${ev.url?.val || ev.url || ''} ${ev.location || ''} ${ev.description || ''}`) })
     }
   }
   return events

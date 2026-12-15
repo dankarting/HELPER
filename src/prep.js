@@ -82,8 +82,9 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   const from = day ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + day).getTime() : now.getTime()
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, 23, 59, 59, 999).getTime()
   dropGone(events, complete, Math.max(from, now.getTime()), end, now)
+  const lines = joinReminders(events, Math.max(from, now.getTime()), end, now)
   const today = events.filter((e) => e.location && new Date(e.start).getTime() > Math.max(from, now.getTime()) && new Date(e.start).getTime() <= end).slice(0, MAX_EVENTS)
-  if (!today.length) return []
+  if (!today.length) return lines
   // The same event at a new time: its old leave reminder goes, so the loop below sets one for the new time. Only on
   // a positive sighting of the moved event; a missing event (cancelled, or a calendar that failed) changes nothing.
   if (config.prepFollowMoves) {
@@ -106,8 +107,7 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   let home = loc && !(stale && config.briefCity) ? { lat: loc.lat, lng: loc.lng } : null
   if (!home && config.briefCity) home = await placeOf(config.briefCity, fetchFn).catch(() => null)
   if (!home && loc) home = { lat: loc.lat, lng: loc.lng }
-  if (!home) return []
-  const lines = []
+  if (!home) return lines
   // Today's run only: when rain is likely, the reminder to leave also says to take an umbrella (looked up once).
   let rainy
   const umbrella = async () => {
@@ -155,12 +155,43 @@ export function dropGone(events, complete, from, end, now = new Date()) {
   if (!gone.length) return []
   const lines = gone.map((r) => {
     const to = r.prepTitle || r.prepLine.match(/לצאת (.+?), בערך/)?.[1] || ''
-    return `ביטלתי את התזכורת לצאת${to ? ` ${to}` : ''} ב-${hhmm(new Date(r.at))}, כי זה כבר לא ביומן.`
+    return `ביטלתי את התזכורת ${r.join ? 'להצטרף' : 'לצאת'}${to ? ` ${to}` : ''} ב-${hhmm(new Date(r.at))}, כי זה כבר לא ביומן.`
   })
   state.reminders = state.reminders.filter((r) => !gone.includes(r))
   const keepFrom = now.getTime() - 2 * 86400_000
   state.prepDropped = [...(state.prepDropped || []).filter((d) => d.until > keepFrom), ...gone.map((r, i) => ({ line: lines[i], until: Date.parse(r.until) }))].slice(-20)
   save()
+  return lines
+}
+
+// An online meeting (Zoom, Meet, Teams): a reminder PREP_JOIN_MIN minutes before, with the join link, so he does not
+// have to dig it out of the invite. Not for a meeting with a real place (that gets the reminder to leave), not in quiet
+// hours, not when he already has a reminder just before it. A meeting moved to another hour the same day gets its
+// reminder moved. Sends nothing now; the reminder rings by itself. PREP_JOIN=off: none.
+const linkOf = (e) => (e.link && /^https:\/\//i.test(e.link) ? e.link : '')
+const isOnline = (e) => !!linkOf(e) && (!String(e.location || '').trim() || /^https?:\/\//i.test(String(e.location).trim()) || /zoom|meet\.google|teams|אונליין|online/i.test(e.location))
+export function joinReminders(events, from, end, now = new Date()) {
+  if (!config.prepJoin) return []
+  const lines = []
+  for (const e of events.filter(isOnline).slice(0, MAX_EVENTS)) {
+    const start = new Date(e.start)
+    const startMs = start.getTime()
+    if (!(startMs > from && startMs <= end)) continue
+    const key = eventKey(e)
+    const mine = state.reminders.filter((r) => r.prep === key && r.until && sameDay(r.until, startMs))
+    if (mine.some((r) => Date.parse(r.until) === startMs)) continue
+    // The same meeting at another hour today: the old reminder goes, a new one is set below.
+    if (mine.length && config.prepFollowMoves) state.reminders = state.reminders.filter((r) => !mine.includes(r))
+    else if (mine.length) continue
+    const at = new Date(startMs - config.prepJoinMin * 60000)
+    if (at <= now || inQuietHours(at)) continue
+    if (state.reminders.some((r) => !r.prep && Date.parse(r.at) >= startMs - 15 * 60000 && Date.parse(r.at) <= startMs)) continue
+    const to = toTitle(e.title || 'פגישה')
+    const line = `שמתי לך תזכורת ב-${hhmm(at)} להצטרף ${to}, עם הקישור.`
+    state.reminders.push({ id: newId(), text: `בעוד ${config.prepJoinMin} דק' ${e.title || 'הפגישה'} (${hhmm(start)}). להצטרפות: ${linkOf(e)}`, at: at.toISOString(), repeat: 'none', prep: key, prepLine: line, prepTitle: to, join: true, until: start.toISOString() })
+    lines.push(line)
+  }
+  if (lines.length) save()
   return lines
 }
 
