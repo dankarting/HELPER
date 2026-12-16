@@ -134,6 +134,8 @@ const build = () => ({
   // PREP_JOIN=off: no reminder before an online meeting. On, a Zoom, Meet or Teams meeting on the calendar gets a
   // reminder PREP_JOIN_MIN minutes before (default 5) with its join link, set by the same looks as the leave reminders.
   prepJoin: env('PREP_JOIN', 'on').toLowerCase() !== 'off',
+  // Minutes added to the drive when rain is likely (today's leave reminders): leave that much earlier. off or 0: none.
+  prepRainExtra: ((v) => (v === 'off' ? 0 : Number(v) >= 0 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_RAIN_EXTRA', '5').toLowerCase()),
   prepJoinMin: ((v) => (Number(v) >= 1 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_JOIN_MIN', '5')),
   prepFreshHours: ((v) => (v === 'off' ? 0 : Number(v) > 0 ? Number(v) : 12))(env('PREP_FRESH_HOURS', '12').toLowerCase()),
   anticipate: env('ANTICIPATE', 'on').toLowerCase() !== 'off',

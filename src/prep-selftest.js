@@ -77,6 +77,13 @@ ok(!state.reminders[0].text.includes('מטרייה'), 'no rain known: no umbrell
   config.briefWeather = true
   await prepareDay(now, { fetchFn: wet, events })
   ok(state.reminders[0]?.text.includes('כדאי מטרייה'), `rainy day: ${state.reminders[0]?.text}`)
+  ok(state.reminders[0]?.text.includes('כדאי לצאת עד 15:20') && state.reminders[0]?.text.includes("הקדמתי את היציאה ב-5 דק'") && new Date(state.reminders[0].at).getMinutes() === 15, 'rain: leave 5 minutes earlier, and say why')
+  ok(state.reminders[0]?.prepLine.includes("ועוד 5 דק' בגלל הגשם"), `the morning line says it too: ${state.reminders[0]?.prepLine}`)
+  state.reminders = []
+  config.prepRainExtra = 0
+  await prepareDay(now, { fetchFn: wet, events })
+  ok(state.reminders[0]?.text.includes('כדאי לצאת עד 15:25') && state.reminders[0]?.text.includes('כדאי מטרייה') && !state.reminders[0]?.text.includes('הקדמתי'), 'PREP_RAIN_EXTRA=off: same time, umbrella only')
+  config.prepRainExtra = 5
   state.reminders = keep
 }
 

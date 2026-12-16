@@ -127,10 +127,14 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const minutes = await driveMinutes(home, to, fetchFn)
       const start = new Date(e.start)
       const uid = e.uid || `${e.title}|${start.toISOString()}`
-      const plan = leavePlan({ start, minutes, now, reminders: state.reminders, uid })
+      // Rain likely (today's run): leave PREP_RAIN_EXTRA minutes earlier, since roads are slower. 0 or off: no change.
+      const wet = minutes ? await umbrella() : ''
+      const extra = wet && config.prepRainExtra ? config.prepRainExtra : 0
+      const plan = leavePlan({ start, minutes: minutes && minutes + extra, now, reminders: state.reminders, uid })
       if (!plan) continue
-      const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, בערך ${minutes} דק' נסיעה ברכב.`
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${await umbrella()}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
+      const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, בערך ${minutes} דק' נסיעה ברכב${extra ? ` ועוד ${extra} דק' בגלל הגשם` : ''}.`
+      const rainNote = extra ? ` יש סיכוי גבוה לגשם, אז הקדמתי את היציאה ב-${extra} דק'. כדאי מטרייה.` : wet
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${rainNote}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
       save()
       lines.push(line)
     } catch {}
