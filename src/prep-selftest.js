@@ -278,7 +278,10 @@ state.reminders = []
   ent.rememberAbout({ name: 'יואב', type: 'person', facts: ['נולד ב-20.12'] })
   const occ = ent.occasionLines(now.getTime())
   ok(occ.length === 1 && occ[0] === 'מחר יום הולדת של דנה (אחותו).', `tomorrow only, not next week: ${occ}`)
-  ok(ent.occasionLines(new Date(2026, 11, 20, 8).getTime())[0] === 'היום יום הולדת של יואב.', '"נולד ב-" reads as a birthday, today')
+  ok(ent.occasionLines(new Date(2026, 11, 20, 8).getTime())[0] === 'היום יום הולדת של יואב. אם תרצה, אנסח לך ברכה.', '"נולד ב-" reads as a birthday, today, with an offer to write the greeting')
+  process.env.OCCASION_OFFER = 'off'
+  ok(ent.occasionLines(new Date(2026, 11, 20, 8).getTime())[0] === 'היום יום הולדת של יואב.', 'OCCASION_OFFER=off: the bare line')
+  delete process.env.OCCASION_OFFER
   const t = todayText({ events: [], occasions: occ }, now)
   ok(t.includes('\nמחר יום הולדת של דנה (אחותו).'), 'the line is in the morning message')
   process.env.BRIEF_OCCASIONS = 'off'

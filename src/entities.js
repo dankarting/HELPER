@@ -333,7 +333,12 @@ export function comingUp(now = Date.now(), days = 7) {
 const kindOf = (what) => (/הולד|יומולדת|נולד|birthday/i.test(what) ? 'יום הולדת' : /נישואין|anniversary/i.test(what) ? 'יום נישואין' : what)
 export function occasionLines(now = Date.now()) {
   if (!on() || String(process.env.BRIEF_OCCASIONS || '').toLowerCase() === 'off') return []
-  return comingUp(now, 1).map(({ e, inDays, what }) => `${inDays === 0 ? 'היום' : 'מחר'} ${kindOf(what)} של ${e.name}${e.role ? ` (${e.role})` : ''}.`)
+  // A birthday today comes with an offer to write the greeting; he sends it himself. OCCASION_OFFER=off: the bare line.
+  const offer = String(process.env.OCCASION_OFFER || '').toLowerCase() !== 'off'
+  return comingUp(now, 1).map(({ e, inDays, what }) => {
+    const line = `${inDays === 0 ? 'היום' : 'מחר'} ${kindOf(what)} של ${e.name}${e.role ? ` (${e.role})` : ''}.`
+    return offer && inDays === 0 && kindOf(what) === 'יום הולדת' ? `${line} אם תרצה, אנסח לך ברכה.` : line
+  })
 }
 
 const whenHe = (n, date) => (n === 0 ? 'היום' : n === 1 ? 'מחר' : `ביום ${date.toLocaleDateString('he-IL', { weekday: 'long' })} (עוד ${n} ימים)`)
