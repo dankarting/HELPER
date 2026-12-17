@@ -139,6 +139,35 @@ config.prepEvening = '21:00'
   state.reminders = []
 }
 
+// A calendar that did not answer in the evening: looked at again an hour later, up to three looks (PREP_EVENING_RETRY).
+{
+  state.reminders = []
+  state.prepEvening = ''
+  state.prepEveningRetry = null
+  state.prepEarlyTold = ''
+  let looks = 0
+  const failing = async (u) => { looks++; return fetchFn(u) }
+  await eveningPrep(at(21, 0), { fetchFn: failing, events: [], complete: false })
+  ok(state.prepEveningRetry?.tries === 1, 'a calendar that did not answer: another look is planned')
+  ok((await eveningPrep(at(21, 30), { fetchFn: async () => assert.fail('too soon'), events: tomorrow })).length === 0, 'not before an hour has passed')
+  const got = await eveningPrep(at(22, 1), { fetchFn, events: tomorrow, complete: true, briefAt: 8 * 60 }, async () => {})
+  ok(got.length === 1 && state.reminders.length === 1 && state.prepEveningRetry === null, 'the second look finds tomorrow\'s event, and no more looks')
+  ok((await eveningPrep(at(23, 30), { fetchFn: async () => assert.fail('done'), events: tomorrow })).length === 0, 'after a whole answer: done for the evening')
+  state.prepEvening = ''
+  state.prepEveningRetry = null
+  await eveningPrep(at(21, 0), { fetchFn, events: [], complete: false })
+  await eveningPrep(at(22, 1), { fetchFn, events: [], complete: false })
+  ok(state.prepEveningRetry?.tries === 2, 'third look planned')
+  await eveningPrep(at(23, 2), { fetchFn, events: [], complete: false })
+  ok(state.prepEveningRetry === null && (await eveningPrep(at(23, 59), { fetchFn: async () => assert.fail('three'), events: tomorrow })).length === 0, 'at most three looks an evening')
+  state.prepEvening = ''
+  config.prepEveningRetry = false
+  await eveningPrep(at(21, 0), { fetchFn, events: [], complete: false })
+  ok(state.prepEveningRetry === null, 'PREP_EVENING_RETRY=off: one look only')
+  config.prepEveningRetry = true
+  state.reminders = []
+}
+
 // A shared location from long ago gives way to his city (PREP_FRESH_HOURS).
 {
   const keep = { loc: state.location, rem: state.reminders, city: config.briefCity }

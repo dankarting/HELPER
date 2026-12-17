@@ -137,6 +137,9 @@ const build = () => ({
   // Minutes added to the drive when rain is likely (today's leave reminders): leave that much earlier. off or 0: none.
   // PREP_EARLY_NOTE=off: no evening heads-up. On, the evening run tells him once when a reminder it holds for tomorrow
   // rings before the morning message (src/prep.js earlyNote).
+  // PREP_EVENING_RETRY=off: one evening look only. On, when a calendar did not answer, the evening run looks again an
+  // hour later, up to three looks an evening (src/prep.js eveningPrep).
+  prepEveningRetry: env('PREP_EVENING_RETRY', 'on').toLowerCase() !== 'off',
   prepEarlyNote: env('PREP_EARLY_NOTE', 'on').toLowerCase() !== 'off',
   prepRainExtra: ((v) => (v === 'off' ? 0 : Number(v) >= 0 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_RAIN_EXTRA', '5').toLowerCase()),
   prepJoinMin: ((v) => (Number(v) >= 1 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_JOIN_MIN', '5')),

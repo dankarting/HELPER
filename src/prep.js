@@ -71,6 +71,9 @@ export function leavePlan({ start, minutes, now, reminders = [], uid }) {
 
 // Runs before the morning message (today) and once in the evening (tomorrow, so an early event is not missed).
 // Returns a line for each reminder it set. deps for tests. day: 0 today, 1 tomorrow.
+// How the last look went: was there a calendar, and did every calendar answer (for the evening retry).
+let lastRun = { calendar: false, complete: true }
+
 export async function prepareDay(now = new Date(), deps = {}, day = 0) {
   if (!prepOn() || (process.env.HELPER_OFFLINE === '1' && !deps.fetchFn)) return []
   const fetchFn = deps.fetchFn || fetch
@@ -80,6 +83,7 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
     : calendarOn()
       ? await listEventsFull(day + 1).catch(() => ({ events: [], complete: false }))
       : { events: [], complete: false }
+  lastRun = { calendar: !!deps.events || calendarOn(), complete }
   const from = day ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + day).getTime() : now.getTime()
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, 23, 59, 59, 999).getTime()
   dropGone(events, complete, Math.max(from, now.getTime()), end, now)
@@ -218,12 +222,23 @@ export async function eveningPrep(now = new Date(), deps = {}, notify) {
   if (!prepOn() || !at) return []
   if (now.getHours() * 60 + now.getMinutes() < at[1] * 60 + Number(at[2])) return []
   const today = now.toDateString()
-  if (state.prepEvening === today) return []
+  // A calendar that did not answer tonight gets up to two more looks, an hour apart, so an early event tomorrow is
+  // not missed because of one failed lookup. PREP_EVENING_RETRY=off: one look an evening, as before.
+  const retry = state.prepEveningRetry
+  const again = !!(retry && retry.day === today && now.getTime() >= retry.next)
+  if (state.prepEvening === today && !again) return []
   state.prepEvening = today
   save()
   const lines = await prepareDay(now, deps, 1)
-  const note = earlyNote(now, deps.briefAt)
-  if (note && notify) await notify(note).catch(() => {})
+  const tries = again ? retry.tries + 1 : 1
+  state.prepEveningRetry = config.prepEveningRetry && lastRun.calendar && !lastRun.complete && tries < 3 ? { day: today, next: now.getTime() + 3600_000, tries } : null
+  save()
+  const note = state.prepEarlyTold === today ? '' : earlyNote(now, deps.briefAt)
+  if (note && notify) {
+    state.prepEarlyTold = today
+    save()
+    await notify(note).catch(() => {})
+  }
   return lines
 }
 
