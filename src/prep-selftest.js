@@ -113,6 +113,32 @@ state.prepEvening = ''
 ok((await eveningPrep(at(21, 30), { fetchFn: async () => assert.fail('off'), events: tomorrow })).length === 0, 'PREP_EVENING=off: no evening run')
 config.prepEvening = '21:00'
 
+// Tomorrow starts before the morning message: told once in the evening, so he can set an alarm (PREP_EARLY_NOTE).
+{
+  const { earlyNote } = await import('./prep.js')
+  const sent = []
+  state.reminders = []
+  state.prepEvening = ''
+  await eveningPrep(at(21, 5), { fetchFn, events: tomorrow, briefAt: 8 * 60 }, async (t) => sent.push(t))
+  ok(sent.length === 1 && sent[0].includes('מחר מתחיל מוקדם') && sent[0].includes('07:20') && sent[0].includes('למבחן') && sent[0].includes('שעון מעורר'), `early start told tonight: ${sent[0]}`)
+  await eveningPrep(at(22), { fetchFn, events: tomorrow, briefAt: 8 * 60 }, async (t) => sent.push(t))
+  ok(sent.length === 1, 'told once an evening')
+  ok(earlyNote(at(21, 5), 7 * 60) === '', 'reminder after the morning message: nothing to tell')
+  state.reminders.push({ at: new Date(2026, 11, 15, 7, 0).toISOString(), prep: 'z', prepLine: 'x', prepTitle: 'לפגישה בזום', join: true })
+  const two = earlyNote(at(21, 5), 8 * 60)
+  ok(two.indexOf('07:00') < two.indexOf('07:20') && two.includes('להצטרף לפגישה בזום') && two.includes(' ותזכורת ב-07:20'), `two early ones, in order: ${two}`)
+  state.reminders.push({ at: new Date(2026, 11, 15, 6, 50).toISOString(), text: 'his own reminder' })
+  ok(!earlyNote(at(21, 5), 8 * 60).includes('06:50'), 'his own reminders are not counted')
+  const q = config.quiet
+  config.quiet = { from: 21 * 60, to: 7 * 60 }
+  ok(earlyNote(at(21, 5), 8 * 60) === '', 'nothing in quiet hours')
+  config.quiet = q
+  config.prepEarlyNote = false
+  ok(earlyNote(at(21, 5), 8 * 60) === '', 'PREP_EARLY_NOTE=off: nothing')
+  config.prepEarlyNote = true
+  state.reminders = []
+}
+
 // A shared location from long ago gives way to his city (PREP_FRESH_HOURS).
 {
   const keep = { loc: state.location, rem: state.reminders, city: config.briefCity }

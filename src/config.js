@@ -135,6 +135,9 @@ const build = () => ({
   // reminder PREP_JOIN_MIN minutes before (default 5) with its join link, set by the same looks as the leave reminders.
   prepJoin: env('PREP_JOIN', 'on').toLowerCase() !== 'off',
   // Minutes added to the drive when rain is likely (today's leave reminders): leave that much earlier. off or 0: none.
+  // PREP_EARLY_NOTE=off: no evening heads-up. On, the evening run tells him once when a reminder it holds for tomorrow
+  // rings before the morning message (src/prep.js earlyNote).
+  prepEarlyNote: env('PREP_EARLY_NOTE', 'on').toLowerCase() !== 'off',
   prepRainExtra: ((v) => (v === 'off' ? 0 : Number(v) >= 0 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_RAIN_EXTRA', '5').toLowerCase()),
   prepJoinMin: ((v) => (Number(v) >= 1 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_JOIN_MIN', '5')),
   prepFreshHours: ((v) => (v === 'off' ? 0 : Number(v) > 0 ? Number(v) : 12))(env('PREP_FRESH_HOURS', '12').toLowerCase()),

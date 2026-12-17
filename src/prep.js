@@ -10,6 +10,7 @@ import { calendarOn, listEventsFull } from './calendar.js'
 import { inQuietHours } from './outbox.js'
 import { weatherToday } from './services.js'
 import { styleGuardOn } from './style.js'
+import { briefMinutes } from './monitoring/delivery.js'
 
 const MAX_EVENTS = 3
 const BUFFER_MIN = 10 // spare minutes on top of the drive
@@ -209,9 +210,10 @@ export function preparedFor(now = new Date()) {
   return [...set, ...dropped]
 }
 
-// The evening run: once a day from PREP_EVENING (default 21:00), for tomorrow. It sends nothing: the reminder rings
-// on its own and the morning message lists it.
-export async function eveningPrep(now = new Date(), deps = {}) {
+// The evening run: once a day from PREP_EVENING (default 21:00), for tomorrow. The reminder rings on its own and the
+// morning message lists it. One case is told tonight: a reminder for tomorrow that rings before the morning message,
+// so he can go to sleep knowing tomorrow starts early (and set an alarm). Not in quiet hours. PREP_EARLY_NOTE=off.
+export async function eveningPrep(now = new Date(), deps = {}, notify) {
   const at = String(config.prepEvening || '').match(/^(\d{1,2}):(\d{2})$/)
   if (!prepOn() || !at) return []
   if (now.getHours() * 60 + now.getMinutes() < at[1] * 60 + Number(at[2])) return []
@@ -219,7 +221,26 @@ export async function eveningPrep(now = new Date(), deps = {}) {
   if (state.prepEvening === today) return []
   state.prepEvening = today
   save()
-  return prepareDay(now, deps, 1)
+  const lines = await prepareDay(now, deps, 1)
+  const note = earlyNote(now, deps.briefAt)
+  if (note && notify) await notify(note).catch(() => {})
+  return lines
+}
+
+// Tomorrow's reminders (leave or join) that ring before the morning message, as one short message, or ''.
+export function earlyNote(now = new Date(), briefAt) {
+  if (!config.prepEarlyNote || inQuietHours(now)) return ''
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const brief = briefAt ?? briefMinutes() ?? 8 * 60
+  const cut = day.getTime() + brief * 60000
+  const early = state.reminders
+    .filter((r) => (r.prepLine || r.join) && Date.parse(r.at) >= day.getTime() && Date.parse(r.at) < cut)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  if (!early.length) return ''
+  const one = (r) => r.join ? `תזכורת ב-${hhmm(new Date(r.at))} להצטרף ${r.prepTitle || 'לפגישה'}` : `תזכורת ב-${hhmm(new Date(r.at))} לצאת ${r.prepTitle || 'לאירוע'}`
+  const list = early.slice(0, 3).map(one)
+  const joined = list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} ו${list.at(-1)}`
+  return `מחר מתחיל מוקדם, לפני הודעת הבוקר. שמתי לך ${joined}. אם צריך, כדאי לכוון שעון מעורר.`
 }
 
 // The daytime look: every 3 hours between 08:00 and 20:00, today's events again, so a meeting added after the morning
