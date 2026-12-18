@@ -163,6 +163,39 @@ config.prepEvening = '21:00'
   state.reminders = []
 }
 
+// A place the map does not know as written: tried by street and city, then by city when out of town (PREP_PLACE_FALLBACK).
+{
+  const { placeFallback } = await import('./prep.js')
+  const haifa = { lat: 32.79, lng: 34.99 }
+  const asked = []
+  const map = async (url) => {
+    const q = decodeURIComponent(url.split('q=')[1] || '')
+    if (url.includes('nominatim')) {
+      asked.push(q)
+      if (q === 'הרצל 12, תל אביב' || q === 'תל אביב') return { ok: true, json: async () => [{ lat: '32.08', lon: '34.78' }] }
+      if (q === 'חיפה') return { ok: true, json: async () => [{ lat: '32.80', lon: '34.99' }] }
+      return { ok: true, json: async () => [] }
+    }
+    return fetchFn(url)
+  }
+  const a = await placeFallback('קפה נחת, הרצל 12, תל אביב', haifa, map)
+  ok(a && !a.cityOnly && asked[0] === 'הרצל 12, תל אביב', 'without the business name, the street is found')
+  asked.length = 0
+  const b = await placeFallback('אצל דני, תל אביב', haifa, map)
+  ok(b && b.cityOnly && asked.length === 1, 'out of town: the city alone, marked as such')
+  ok((await placeFallback('אצל דני, חיפה', haifa, map)) === null, 'his own city alone says nothing about the drive')
+  ok((await placeFallback('nowhere', haifa, map)) === null, 'one part only: nothing to try')
+  state.reminders = []
+  const ev = [{ uid: 'f1', start: at(18), title: 'ארוחה', location: 'אצל דני, תל אביב' }]
+  const got = await prepareDay(now, { fetchFn: map, events: ev })
+  ok(got.length === 1 && got[0].includes('לפי העיר בלבד'), `city-only reminder says so: ${got[0]}`)
+  state.reminders = []
+  config.prepPlaceFallback = false
+  ok((await prepareDay(now, { fetchFn: map, events: ev })).length === 0, 'PREP_PLACE_FALLBACK=off: no reminder')
+  config.prepPlaceFallback = true
+  state.reminders = []
+}
+
 // A calendar that did not answer in the evening: looked at again an hour later, up to three looks (PREP_EVENING_RETRY).
 {
   state.reminders = []

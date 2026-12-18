@@ -141,6 +141,9 @@ const build = () => ({
   // hour later, up to three looks an evening (src/prep.js eveningPrep).
   // PREP_ROUGH_DRIVE=off: when the free route service does not answer, no leave reminder. On, a rough drive time from
   // the distance is used and the reminder says it is an estimate (src/prep.js roughMinutes).
+  // PREP_PLACE_FALLBACK=off: a place the map does not know as written gets no leave reminder. On, it is tried without
+  // its first part, then by its city when that is out of town (src/prep.js placeFallback).
+  prepPlaceFallback: env('PREP_PLACE_FALLBACK', 'on').toLowerCase() !== 'off',
   prepRoughDrive: env('PREP_ROUGH_DRIVE', 'on').toLowerCase() !== 'off',
   prepEveningRetry: env('PREP_EVENING_RETRY', 'on').toLowerCase() !== 'off',
   prepEarlyNote: env('PREP_EARLY_NOTE', 'on').toLowerCase() !== 'off',

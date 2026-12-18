@@ -58,10 +58,30 @@ export async function driveMinutes(from, to, fetchFn = fetch) {
 // When the free route service does not answer: a rough drive time from the straight-line distance (roads are about
 // a third longer; about 30 km/h in town, 60 km/h beyond 10 km), rounded up to 5 minutes. Over 200 km is taken as a
 // wrong place, not a drive: null. PREP_ROUGH_DRIVE=off: no route, no reminder, as before.
-export function roughMinutes(from, to) {
+// Straight-line km between two points.
+export function kmBetween(from, to) {
   const rad = (x) => (x * Math.PI) / 180
   const a = Math.sin(rad(to.lat - from.lat) / 2) ** 2 + Math.cos(rad(from.lat)) * Math.cos(rad(to.lat)) * Math.sin(rad(to.lng - from.lng) / 2) ** 2
-  const km = 2 * 6371 * Math.asin(Math.sqrt(a)) * 1.35
+  return 2 * 6371 * Math.asin(Math.sqrt(a))
+}
+
+// A place the map does not know as written ("קפה נחת, הרצל 12, תל אביב"): try without the first part (the street and
+// city), then the city alone. The city alone is used only when it is more than 5 km from where he leaves, since inside
+// his own city it says nothing about the drive. Returns { to, cityOnly } or null. PREP_PLACE_FALLBACK=off: none.
+export async function placeFallback(text, home, fetchFn = fetch) {
+  const parts = String(text || '').split(/[,،\n]/).map((x) => x.trim()).filter(Boolean)
+  if (parts.length < 2) return null
+  if (parts.length > 2) {
+    const to = await placeOf(parts.slice(1).join(', '), fetchFn).catch(() => null)
+    if (to) return { to, cityOnly: false }
+  }
+  const to = await placeOf(parts.at(-1), fetchFn).catch(() => null)
+  if (!to || kmBetween(home, to) <= 5) return null
+  return { to, cityOnly: true }
+}
+
+export function roughMinutes(from, to) {
+  const km = kmBetween(from, to) * 1.35
   if (!(km >= 0) || km > 200) return null
   const min = km <= 10 ? (km / 30) * 60 : 20 + ((km - 10) / 60) * 60
   return Math.max(5, Math.ceil(min / 5) * 5)
@@ -139,7 +159,12 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const startMs = new Date(e.start).getTime()
       const key = e.uid || `${e.title}|${new Date(e.start).toISOString()}`
       if (state.reminders.some((r) => r.prep === key && r.until && Date.parse(r.until) === startMs)) continue
-      const to = await placeOf(e.location, fetchFn)
+      let to = await placeOf(e.location, fetchFn)
+      let cityOnly = false
+      if (!to && config.prepPlaceFallback) {
+        const f = await placeFallback(e.location, home, fetchFn)
+        if (f) ({ to, cityOnly } = f)
+      }
       if (!to) continue
       let rough = false
       let minutes = await driveMinutes(home, to, fetchFn).catch(() => null)
@@ -154,10 +179,11 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const extra = wet && config.prepRainExtra ? config.prepRainExtra : 0
       const plan = leavePlan({ start, minutes: minutes && minutes + extra, now, reminders: state.reminders, uid })
       if (!plan) continue
-      const drive = rough ? `בערך ${minutes} דק' נסיעה ברכב (הערכה לפי המרחק, כי שירות המסלולים לא ענה)` : `בערך ${minutes} דק' נסיעה ברכב`
+      const why = [cityOnly && 'לפי העיר בלבד, כי הכתובת לא נמצאה במפה', rough && 'הערכה לפי המרחק, כי שירות המסלולים לא ענה'].filter(Boolean).join('; ')
+      const drive = `בערך ${minutes} דק' נסיעה ברכב${why ? ` (${why})` : ''}`
       const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, ${drive}${extra ? ` ועוד ${extra} דק' בגלל הגשם` : ''}.`
       const rainNote = extra ? ` יש סיכוי גבוה לגשם, אז הקדמתי את היציאה ב-${extra} דק'. כדאי מטרייה.` : wet
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב${rough ? ', לפי הערכה' : ''}.${rainNote}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב${rough || cityOnly ? ', לפי הערכה' : ''}.${rainNote}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
       save()
       lines.push(line)
     } catch {}
