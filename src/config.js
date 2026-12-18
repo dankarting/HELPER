@@ -139,6 +139,9 @@ const build = () => ({
   // rings before the morning message (src/prep.js earlyNote).
   // PREP_EVENING_RETRY=off: one evening look only. On, when a calendar did not answer, the evening run looks again an
   // hour later, up to three looks an evening (src/prep.js eveningPrep).
+  // PREP_ROUGH_DRIVE=off: when the free route service does not answer, no leave reminder. On, a rough drive time from
+  // the distance is used and the reminder says it is an estimate (src/prep.js roughMinutes).
+  prepRoughDrive: env('PREP_ROUGH_DRIVE', 'on').toLowerCase() !== 'off',
   prepEveningRetry: env('PREP_EVENING_RETRY', 'on').toLowerCase() !== 'off',
   prepEarlyNote: env('PREP_EARLY_NOTE', 'on').toLowerCase() !== 'off',
   prepRainExtra: ((v) => (v === 'off' ? 0 : Number(v) >= 0 && Number(v) <= 30 ? Number(v) : 5))(env('PREP_RAIN_EXTRA', '5').toLowerCase()),

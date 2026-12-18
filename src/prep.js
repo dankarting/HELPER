@@ -55,6 +55,18 @@ export async function driveMinutes(from, to, fetchFn = fetch) {
   return typeof s === 'number' ? Math.max(1, Math.round(s / 60)) : null
 }
 
+// When the free route service does not answer: a rough drive time from the straight-line distance (roads are about
+// a third longer; about 30 km/h in town, 60 km/h beyond 10 km), rounded up to 5 minutes. Over 200 km is taken as a
+// wrong place, not a drive: null. PREP_ROUGH_DRIVE=off: no route, no reminder, as before.
+export function roughMinutes(from, to) {
+  const rad = (x) => (x * Math.PI) / 180
+  const a = Math.sin(rad(to.lat - from.lat) / 2) ** 2 + Math.cos(rad(from.lat)) * Math.cos(rad(to.lat)) * Math.sin(rad(to.lng - from.lng) / 2) ** 2
+  const km = 2 * 6371 * Math.asin(Math.sqrt(a)) * 1.35
+  if (!(km >= 0) || km > 200) return null
+  const min = km <= 10 ? (km / 30) * 60 : 20 + ((km - 10) / 60) * 60
+  return Math.max(5, Math.ceil(min / 5) * 5)
+}
+
 // The plan for one event, pure: when to leave, or why not. now and start are Dates.
 export function leavePlan({ start, minutes, now, reminders = [], uid }) {
   if (!minutes) return null
@@ -129,7 +141,12 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       if (state.reminders.some((r) => r.prep === key && r.until && Date.parse(r.until) === startMs)) continue
       const to = await placeOf(e.location, fetchFn)
       if (!to) continue
-      const minutes = await driveMinutes(home, to, fetchFn)
+      let rough = false
+      let minutes = await driveMinutes(home, to, fetchFn).catch(() => null)
+      if (!minutes && config.prepRoughDrive) {
+        minutes = roughMinutes(home, to)
+        rough = !!minutes
+      }
       const start = new Date(e.start)
       const uid = e.uid || `${e.title}|${start.toISOString()}`
       // Rain likely (today's run): leave PREP_RAIN_EXTRA minutes earlier, since roads are slower. 0 or off: no change.
@@ -137,9 +154,10 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const extra = wet && config.prepRainExtra ? config.prepRainExtra : 0
       const plan = leavePlan({ start, minutes: minutes && minutes + extra, now, reminders: state.reminders, uid })
       if (!plan) continue
-      const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, בערך ${minutes} דק' נסיעה ברכב${extra ? ` ועוד ${extra} דק' בגלל הגשם` : ''}.`
+      const drive = rough ? `בערך ${minutes} דק' נסיעה ברכב (הערכה לפי המרחק, כי שירות המסלולים לא ענה)` : `בערך ${minutes} דק' נסיעה ברכב`
+      const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, ${drive}${extra ? ` ועוד ${extra} דק' בגלל הגשם` : ''}.`
       const rainNote = extra ? ` יש סיכוי גבוה לגשם, אז הקדמתי את היציאה ב-${extra} דק'. כדאי מטרייה.` : wet
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב.${rainNote}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב${rough ? ', לפי הערכה' : ''}.${rainNote}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
       save()
       lines.push(line)
     } catch {}

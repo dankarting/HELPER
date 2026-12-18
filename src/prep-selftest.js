@@ -139,6 +139,30 @@ config.prepEvening = '21:00'
   state.reminders = []
 }
 
+// The route service does not answer: a rough drive time from the distance, said to be an estimate (PREP_ROUGH_DRIVE).
+{
+  const { roughMinutes } = await import('./prep.js')
+  const haifa = { lat: 32.79, lng: 34.99 }
+  const near = roughMinutes(haifa, { lat: 32.81, lng: 35.0 })
+  ok(near >= 5 && near <= 10, `a few km in town: ${near} min`)
+  const ta = roughMinutes(haifa, { lat: 32.08, lng: 34.78 })
+  ok(ta >= 90 && ta <= 120, `Haifa to Tel Aviv: ${ta} min`)
+  ok(roughMinutes(haifa, { lat: 40.7, lng: -74 }) === null, 'a place abroad is a wrong place, not a drive')
+  state.reminders = []
+  const down = async (url) => url.includes('osrm') ? { ok: false, json: async () => ({}) } : fetchFn(url)
+  const one = [{ uid: 'r1', start: at(16), title: 'אימון קארטינג', location: 'מסלול קארטינג, חיפה' }]
+  const got = await prepareDay(now, { fetchFn: down, events: one })
+  ok(got.length === 1 && got[0].includes('הערכה לפי המרחק') && state.reminders[0]?.text.includes('לפי הערכה'), `estimate used and said: ${got[0]}`)
+  state.reminders = []
+  config.prepRoughDrive = false
+  ok((await prepareDay(now, { fetchFn: down, events: one })).length === 0 && state.reminders.length === 0, 'PREP_ROUGH_DRIVE=off: no route, no reminder')
+  config.prepRoughDrive = true
+  state.reminders = []
+  const fine = await prepareDay(now, { fetchFn, events: one })
+  ok(fine.length === 1 && !fine[0].includes('הערכה'), 'a real route is not called an estimate')
+  state.reminders = []
+}
+
 // A calendar that did not answer in the evening: looked at again an hour later, up to three looks (PREP_EVENING_RETRY).
 {
   state.reminders = []
