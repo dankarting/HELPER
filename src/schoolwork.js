@@ -23,6 +23,7 @@ import * as groups from './groups.js'
 import * as hwSheet from './schoolwork-sheet.js'
 import * as lookback from './schoolwork-lookback.js'
 import { spokenAgo } from './when-text.js'
+import { subjectOf, normalSubject, subjectsOn } from './school-subject.js'
 
 const FILE = () => path.join(DATA_DIR, 'schoolwork.json')
 const MAX_CLOSED = 300 // closed items kept for the record; open items are never dropped for room
@@ -41,8 +42,9 @@ export const settings = () => {
     on: truthy(process.env.SCHOOLWORK),
     dailyTime: /^\d{1,2}:\d{2}$/.test(time) ? time.padStart(5, '0') : /^(off|כבוי)$/i.test(time) ? '' : '15:00',
     tz: String(process.env.SCHOOLWORK_TZ || 'Asia/Jerusalem').trim(),
-    // Names (or parts of names) of the school groups to read homework from. Empty: no group is read for this.
-    groups: String(process.env.SCHOOLWORK_GROUPS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    // Names (or parts of names) of the school groups to read homework from: SCHOOLWORK_GROUPS plus the ones he
+    // picked in the chat (groups.schoolGroupQueries). Empty: no group is read for this.
+    groups: groups.schoolGroupQueries(),
   }
 }
 
@@ -324,6 +326,7 @@ function addItem(s, source, e, nowMs) {
     link: /^https:\/\//.test(e.link || '') ? e.link : '',
     title: clip(e.detail || e.title, 400),
     course: clip(e.course, 60),
+    subject: subjectOfEntry(e),
     due: e.due?.day ? { day: e.due.day, time: e.due.time || null } : null,
     status: e.submitted === true ? 'submitted' : 'open',
     confidence: e.confidence || 'medium',
@@ -347,16 +350,30 @@ function addItem(s, source, e, nowMs) {
 //   other not is two items;
 // - Classroom and Webtop ids are their own: two ids from the same one are two assignments. Group items have no such
 //   id, so the same homework written twice in the groups is matched like a copy.
+// With subjects (SCHOOLWORK_SUBJECTS, on by default) the match also knows what each one is for:
+// - two different known subjects are never the same assignment, however alike the words ("עמ' 45" in maths and in
+//   English);
+// - the same subject on the same due day needs fewer shared words (Classroom "Unit 4 worksheet" and the group's
+//   "דף עבודה יחידה 4 באנגלית");
+// - one side dated and the other not stays two items, as before: that is a guess this list does not make.
+const subjectOfEntry = (e) => (subjectsOn() ? normalSubject(e.subject) || subjectOf(e.title, e.detail, e.course) : '')
+const subjectOfItem = (i) => (subjectsOn() ? (i.subject ??= subjectOf(i.title, i.course)) : '')
+
 function copyOf(s, source, e) {
   let best = null
   let bestScore = 0
+  const es = subjectOfEntry(e)
   for (const i of s.items) {
     if (!isOpen(i)) continue
     if ((i.source === source && source !== 'groups') || i.id === `${source}:${e.sourceId}` || i.also.some((a) => a.source === source)) continue
+    const is = subjectOfItem(i)
+    if (es && is && es !== is) continue
+    const sameSubject = Boolean(es && is && es === is)
     const dated = Boolean(i.due?.day) + Boolean(e.due?.day)
     if (dated === 1 || (dated === 2 && i.due.day !== e.due.day)) continue
     const score = similarity(textOf(e), textOf(i))
-    if (score >= (dated === 2 ? 0.5 : 0.8) && score > bestScore) (best = i), (bestScore = score)
+    const need = dated === 2 ? (sameSubject ? 0.34 : 0.5) : 0.8
+    if (score >= need && score > bestScore) (best = i), (bestScore = score)
   }
   return best
 }
@@ -427,6 +444,7 @@ export function ingest(source, entries, nowMs = Date.now()) {
         copy.source === 'groups'
       ) copy.title = nextTitle
       if (!copy.due && e.due?.day) copy.due = { day: e.due.day, time: e.due.time || null }
+      if (!copy.subject && subjectOfEntry(e)) copy.subject = subjectOfEntry(e)
       if (RANK[e.confidence] > RANK[copy.confidence]) copy.confidence = e.confidence
       if (!copy.link && /^https:\/\//.test(e.link || '')) copy.link = e.link
       note(copy, 'also', `גם ב-${LABEL[source]}`, nowMs)
@@ -544,6 +562,7 @@ export async function fromClassroom(accounts, results, notify, nowMs = Date.now(
     sourceId: `${w.account}:${w.courseId}:${w.id}`,
     title: w.title,
     course: w.course,
+    subject: subjectOf(w.course, w.title),
     due: w.due ? wall(w.due instanceof Date ? w.due.getTime() : Date.parse(w.due)) : null,
     link: w.link,
     submitted: Boolean(w.submitted),
@@ -569,7 +588,7 @@ export function webtopAssignments(read) {
     const title = plain(e.title || e.subject || e.content)
     if (!ASSIGNMENT.test(`${type} ${title}`)) return
     const day = isoDay(e.date || date)
-    out.push({ sourceId: `exam:${e.id ?? title}`, title: type && !title.startsWith(type) ? `${type}: ${title}` : title, course: plain(e.subject || ''), due: day ? { day, time: null } : null, confidence: 'medium' })
+    out.push({ sourceId: `exam:${e.id ?? title}`, title: type && !title.startsWith(type) ? `${type}: ${title}` : title, course: plain(e.subject || ''), subject: normalSubject(plain(e.subject || '')) || subjectOf(title), due: day ? { day, time: null } : null, confidence: 'medium' })
   }
   const message = (m) => {
     const title = plain(m.title || m.subject || m.content || m.message || m.text)
@@ -628,7 +647,7 @@ export function webtopHomework(part) {
     if (!title) return { error: 'יש פריטים בלוח שיעורי הבית, אבל בלי שדה טקסט שאני מכיר, אז לא נקרא' }
     const day = isoDay(pick(h, ['dueDate', 'toDate', 'homeWorkDate', 'homeworkDate', 'endDate', 'date', 'lessonDate']))
     const id = pick(h, ['id', 'homeWorkId', 'homeworkId', 'HomeWorkId', 'homeWorkID'])
-    entries.push({ sourceId: id !== '' ? `hw:${id}` : `hw:${day}:${digest([course, title])}`, title, course, due: day ? { day, time: null } : null, confidence: 'medium' })
+    entries.push({ sourceId: id !== '' ? `hw:${id}` : `hw:${day}:${digest([course, title])}`, title, course, subject: normalSubject(course) || subjectOf(title), due: day ? { day, time: null } : null, confidence: 'medium' })
   }
   return { entries }
 }
@@ -645,7 +664,7 @@ export async function fromGroups(items, notify, nowMs = Date.now()) {
   for (const i of items || []) {
     const name = g[i.g]?.name || ''
     if (!name || g[i.g]?.muted || !allowedGroup(name)) continue
-    const base = { sourceId: `${i.id}:${i.at}`, title: i.shortTitle || i.title, detail: i.title, course: name, due: i.date ? { day: i.date, time: i.time || null } : null, receivedAt: i.at }
+    const base = { sourceId: `${i.id}:${i.at}`, title: i.shortTitle || i.title, detail: i.title, course: name, ...(i.subject ? { subject: i.subject } : {}), due: i.date ? { day: i.date, time: i.time || null } : null, receivedAt: i.at }
     if (i.type === 'homework') entries.push({ ...base, confidence: i.date ? 'medium' : 'low' })
     else if ((i.type === 'cancel' || i.type === 'change') && HOMEWORK_WORDS.test(i.title)) entries.push({ ...base, kind: i.type })
   }
@@ -697,7 +716,7 @@ export async function coverage(nowMs = Date.now()) {
   // gap even when the rest of Webtop was.
   row('webtopHomework', 'לוח שיעורי הבית ב-Webtop', webtopEvery * 2 + 15, `באותה קריאה, פעם ב-${webtopEvery} דק'`, await probes.webtop().catch(() => false))
   const wanted = settings().groups
-  if (!wanted.length) rows.push({ source: 'groups', label: 'קבוצות', ok: false, text: 'קבוצות וואטסאפ: לא נבחרו קבוצות של בית הספר (SCHOOLWORK_GROUPS)' })
+  if (!wanted.length) rows.push({ source: 'groups', label: 'קבוצות', ok: false, text: 'קבוצות וואטסאפ: לא נבחרו קבוצות של בית הספר (אפשר לכתוב לי "תעקוב אחרי קבוצת ..." או להגדיר SCHOOLWORK_GROUPS)' })
   else if (!groups.groupsOn()) rows.push({ source: 'groups', label: 'קבוצות', ok: false, text: 'קבוצות וואטסאפ: המעקב אחרי הקבוצות כבוי' })
   else {
     const g = groups.load()
@@ -716,6 +735,21 @@ export async function coverage(nowMs = Date.now()) {
 // ── the daily summary ──────────────────────────────────────────────────────────────────────────────
 // limit: how many open items the message lists (the daily message caps it; the tool shows all). Anything past it is
 // counted, never silently left out. Every open item counts, however old.
+// The homework site's link (homework-site.js on the settings server). ui.js sets it once the server knows its own
+// address; until then, and with SCHOOLWORK_SITE=off, there is no link and no line about it.
+let siteLinkOf = () => ''
+export function setSiteLink(fn) {
+  siteLinkOf = typeof fn === 'function' ? fn : () => ''
+}
+export function siteLink() {
+  try {
+    const link = String(siteLinkOf() || '')
+    return /^https?:\/\/[^\s]+$/.test(link) ? link : ''
+  } catch {
+    return ''
+  }
+}
+
 export async function summaryText(nowMs = Date.now(), { daily = false, limit = daily ? DAILY_LINES : Infinity } = {}) {
   const s = load()
   const now = wall(nowMs)
@@ -745,6 +779,7 @@ export async function summaryText(nowMs = Date.now(), { daily = false, limit = d
   if (gaps.length) lines.push(...gaps.map((c) => `✗ ${c.text}`))
   if (daily && open.length) lines.splice(2, 0, 'מה שדחוף יותר קודם.')
   if (open.length) lines.push('', 'סיימת משהו? תגיד «עשיתי» או "סיימתי את 3" ואסמן אצלי ובגיליון ב-V. אני לא מסמן כלום ב-Classroom או ב-Webtop.')
+  if (siteLink()) lines.push('', `🌐 הכל מסודר לפי מקצוע ותאריך: ${siteLink()}`)
   return lines.join('\n')
 }
 
@@ -902,6 +937,7 @@ export async function statusText(nowMs = Date.now()) {
     `סיכום יומי: ${st.dailyTime ? `${st.dailyTime} (${st.tz})` : 'כבוי'}`,
     `קבוצות בית ספר: ${st.groups.length ? st.groups.join(', ') : 'לא נבחרו'}`,
     load().sheet?.link ? `גיליון: ${load().sheet.link}` : 'גיליון: עדיין לא נפתח',
+    siteLink() ? `אתר: ${siteLink()}` : 'אתר: כבוי או שעוד לא עלה',
     '',
     ...cov.map((c) => `${c.ok ? '✓' : '✗'} ${c.text}`),
     '',

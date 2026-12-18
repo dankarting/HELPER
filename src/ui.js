@@ -23,6 +23,8 @@ import { sttLanguage, hearingPrompt, hearingOn, vocabulary } from './hearing.js'
 import { chatModel, llmHealth } from './llm.js'
 import { ago } from './status.js'
 import { handleDashboard } from './dashboard/api.js'
+import { handleHomeworkSite, homeworkKey, siteOn as homeworkSiteOn } from './homework-site.js'
+import { setSiteLink as setHomeworkSiteLink } from './schoolwork.js'
 import { handlePhoneUpgrade, phoneAppConnected, phoneAppInfo } from './phone-app.js'
 import { bridgeReady, bridgeConnected } from './pc-bridge.js'
 import { backupEnabled, backupAccount, runBackup } from './backup.js'
@@ -378,6 +380,9 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
   const oauthStates = new Set()
   setWebtopLoginUrl(() => `${policy().publicBase}/webtop?t=${token}`)
   setGoogleHomeLoginUrl(() => `${policy().publicBase}/google-home?t=${token}`)
+  // The homework site (/hw): its own key, derived from the settings token, that opens that page and nothing else.
+  const hwKey = homeworkKey(token)
+  setHomeworkSiteLink(() => (homeworkSiteOn() ? `${policy().publicBase}/hw?k=${hwKey}` : ''))
 
   const send = (res, status, body, headers = {}) => {
     const json = typeof body !== 'string'
@@ -615,6 +620,8 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
       if (await handleFaceHttp(req, res, faceCtx)) return
       // The credential vault's one-time input pages check sign-in, host, Origin and CSRF themselves (src/vault.js).
       if (url.pathname.startsWith('/vault/') && (await handleVaultHttp(req, res, url, { signedIn, origins: access.origins }))) return
+      // The homework site checks its own sign-in: the settings cookie, or the homework key's cookie (src/homework-site.js).
+      if (await handleHomeworkSite(req, res, url, { signedIn, key: hwKey, origins: access.origins })) return
       if (!signedIn(req)) return send(res, 403, note('כדי להיכנס, פתח את הכתובת שמופיעה בחלון של העוזר.'))
       if (desktopEntry) {
         if (!config.desktop.enabled) return send(res, 503, note('שולחן העבודה בענן כבוי.'))

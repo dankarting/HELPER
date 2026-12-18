@@ -6,10 +6,7 @@ export const LOOKBACK_DAYS = 14
 
 // Messages that look like homework, already extracted as items, for the watched school groups.
 export function collectedHomework(nowMs = Date.now(), days = LOOKBACK_DAYS) {
-  const wanted = String(process.env.SCHOOLWORK_GROUPS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  const wanted = groups.schoolGroupQueries()
   if (!wanted.length) return []
   const since = nowMs - days * 86400000
   const s = groups.load()
@@ -35,6 +32,7 @@ export function entriesFromItems(items) {
     title: i.shortTitle || i.title,
     detail: i.title,
     course: s.groups[i.g]?.name || '',
+    ...(i.subject ? { subject: i.subject } : {}),
     due: i.date ? { day: i.date, time: i.time || null } : null,
     confidence: i.date ? 'medium' : 'low',
     receivedAt: i.at,
@@ -72,7 +70,7 @@ export function newestCursor(jid) {
 //   holdPurge(on),
 // }
 export async function pullHistory(deps, nowMs = Date.now()) {
-  const wanted = String(process.env.SCHOOLWORK_GROUPS || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const wanted = groups.schoolGroupQueries()
   if (!wanted.length || !deps.fetchHistory) return { pulled: false, reason: 'no-fetch' }
   const results = []
   deps.holdPurge?.(true)
