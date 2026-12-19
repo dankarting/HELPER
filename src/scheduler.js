@@ -19,7 +19,7 @@ import { learnerBackend, research } from './learner.js'
 import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
 import { examPrepJob, examFollowUpJob } from './exam-prep.js'
 import { phoneEnabled, phoneKeepAlive } from './phone.js'
-import { eveningPrep, dayPrep, staleLeave } from './prep.js'
+import { eveningPrep, dayPrep, staleLeave, alreadyThere } from './prep.js'
 import { nightlyReview } from './self-learn.js'
 import { missionTick } from './missions.js'
 import { mayReachOut, markReachedOut, takeDueLoop, followUpPrompt, checkInContext } from './proactive.js'
@@ -65,6 +65,7 @@ async function reminders(notify) {
     if (STEP[r.repeat]) r.at = nextOccurrence(r.at, r.repeat, now)
     else state.reminders = state.reminders.filter((x) => x !== r)
     if (staleLeave(r, now)) { console.log(`[reminders] dropped late leave reminder #${r.id}`); continue }
+    if (alreadyThere(r, now)) { console.log(`[reminders] he is already there, leave reminder #${r.id} not sent`); continue }
     // Missed while the computer was off: still delivered, and marked as late.
     const late = lateNote(was, now, LATE_AFTER)
     await notify(`⏰ *תזכורת${late}:* ${r.text}`, true, `reminder:${r.id}:${was}`)

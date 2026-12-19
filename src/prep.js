@@ -183,7 +183,7 @@ export async function prepareDay(now = new Date(), deps = {}, day = 0) {
       const drive = `בערך ${minutes} דק' נסיעה ברכב${why ? ` (${why})` : ''}`
       const line = `שמתי לך תזכורת ב-${hhmm(plan.at)} לצאת ${toTitle(e.title)}, ${drive}${extra ? ` ועוד ${extra} דק' בגלל הגשם` : ''}.`
       const rainNote = extra ? ` יש סיכוי גבוה לגשם, אז הקדמתי את היציאה ב-${extra} דק'. כדאי מטרייה.` : wet
-      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב${rough || cityOnly ? ', לפי הערכה' : ''}.${rainNote}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString() })
+      state.reminders.push({ id: newId(), text: `כדאי לצאת עד ${hhmm(plan.leave)} ${toTitle(e.title)} (${hhmm(start)}). בערך ${minutes} דק' נסיעה ברכב${rough || cityOnly ? ', לפי הערכה' : ''}.${rainNote}`, at: plan.at.toISOString(), repeat: 'none', prep: uid, prepLine: line, prepTitle: toTitle(e.title), until: start.toISOString(), ...(cityOnly ? {} : { to: { lat: to.lat, lng: to.lng } }) })
       save()
       lines.push(line)
     } catch {}
@@ -314,6 +314,16 @@ export async function dayPrep(now = new Date(), deps = {}) {
   state.prepDayAt = now.getTime()
   save()
   return prepareDay(now, deps, 0)
+}
+
+// He is already there: a leave reminder whose place is within 400 m of a location he shared in the last 30 minutes
+// (live location keeps it fresh) is dropped quietly, since "time to leave" makes no sense once he arrived.
+// Only reminders Helper set with a real address (not by city only). PREP_SKIP_THERE=off: always rings.
+export function alreadyThere(r, now = Date.now()) {
+  const loc = state.location
+  if (!config.prepSkipThere || !r?.prep || r.join || !r.to || loc?.lat == null || !loc.at) return false
+  if (now - loc.at > 30 * 60000 || now < loc.at) return false
+  return kmBetween({ lat: loc.lat, lng: loc.lng }, r.to) <= 0.4
 }
 
 // A leave reminder that is due only after its event began is no use any more (server was down): dropped, not sent.

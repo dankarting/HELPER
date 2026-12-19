@@ -196,6 +196,30 @@ config.prepEvening = '21:00'
   state.reminders = []
 }
 
+// Already there: a fresh shared location next to the place drops the leave reminder (PREP_SKIP_THERE).
+{
+  const { alreadyThere } = await import('./prep.js')
+  const T = at(15, 20).getTime()
+  const r = { prep: 'a', at: at(15, 20).toISOString(), to: { lat: 32.8, lng: 35.0 } }
+  const keep = state.location
+  state.location = { lat: 32.8015, lng: 35.001, at: T - 10 * 60000 }
+  ok(alreadyThere(r, T), 'shared 10 minutes ago, 200 m from the place: not sent')
+  state.location = { lat: 32.79, lng: 34.99, at: T - 10 * 60000 }
+  ok(!alreadyThere(r, T), 'over a km away: it rings')
+  state.location = { lat: 32.8015, lng: 35.001, at: T - 2 * 3600000 }
+  ok(!alreadyThere(r, T), 'a location from two hours ago says nothing about now')
+  state.location = { lat: 32.8015, lng: 35.001, at: T - 60000 }
+  ok(!alreadyThere({ ...r, to: undefined }, T) && !alreadyThere({ ...r, join: true }, T) && !alreadyThere({ at: r.at, to: r.to }, T), 'only Helper\'s own leave reminders with a real place')
+  config.prepSkipThere = false
+  ok(!alreadyThere(r, T), 'PREP_SKIP_THERE=off: always rings')
+  config.prepSkipThere = true
+  state.location = keep
+  state.reminders = []
+  await prepareDay(now, { fetchFn, events: [{ uid: 'p1', start: at(16), title: 'אימון', location: 'מסלול קארטינג, חיפה' }] })
+  ok(state.reminders[0]?.to?.lat === 32.8, 'a new leave reminder keeps where the place is')
+  state.reminders = []
+}
+
 // A calendar that did not answer in the evening: looked at again an hour later, up to three looks (PREP_EVENING_RETRY).
 {
   state.reminders = []

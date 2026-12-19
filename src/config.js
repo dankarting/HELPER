@@ -145,6 +145,9 @@ const build = () => ({
   // its first part, then by its city when that is out of town (src/prep.js placeFallback).
   // AUDIT_OUTREACH=off: "who did you talk to?" goes through the plain activity search. On, it lists only the messages
   // that went to other people (WhatsApp, mail, Instinct), with whom and whether they were sent (src/audit.js).
+  // PREP_SKIP_THERE=off: a leave reminder always rings. On, it is dropped when a location he shared in the last 30
+  // minutes is within 400 m of the place (src/prep.js alreadyThere).
+  prepSkipThere: env('PREP_SKIP_THERE', 'on').toLowerCase() !== 'off',
   auditOutreach: env('AUDIT_OUTREACH', 'on').toLowerCase() !== 'off',
   prepPlaceFallback: env('PREP_PLACE_FALLBACK', 'on').toLowerCase() !== 'off',
   prepRoughDrive: env('PREP_ROUGH_DRIVE', 'on').toLowerCase() !== 'off',
