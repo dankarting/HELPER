@@ -85,6 +85,28 @@ const answer = tool.run({ q: 'דני', days: 3650 })
 ok(answer.includes('send_whatsapp_to') && answer.includes('אושר') && answer.includes('וואטסאפ'), 'it answers in words: when, from where, the tool, approved')
 ok(tool.run({ q: 'zzz-nothing', days: 3650 }) === 'אין פעולות מתאימות ביומן', 'and says so when there is nothing')
 
+// ── "who did you talk to?": only messages that went to other people ─────────
+{
+  const from = new Date(2026, 9, 20, 0, 0).toISOString()
+  const to = new Date(2026, 9, 22, 0, 0).toISOString()
+  audit.record({ tool: 'gmail_send', args: { to: 'dana@example.com', subject: 'הצעת מחיר', body: 'שלום' }, source: 'whatsapp', approval: 'declined', ok: false, now: new Date(2026, 9, 21, 1, 0) })
+  audit.record({ tool: 'instinct_chat', args: { action: 'status' }, source: 'whatsapp', now: new Date(2026, 9, 21, 1, 5) })
+  const text = audit.outreachText({ from, to })
+  ok(text.includes('דני') && text.includes('נשלח') && text.includes('אני מאחר'), `a sent WhatsApp is listed with whom and what: ${text}`)
+  ok(text.includes('dana@example.com') && text.includes('לא אישרת, לא נשלח'), 'a declined mail is listed as not sent')
+  ok(!text.includes('web_search') && !text.includes('pc_type') && !text.includes('status'), 'lookups and a status check are not contact')
+  ok(text.indexOf('דני') < text.indexOf('dana@'), 'oldest first')
+  const none = audit.outreachText({ from: new Date(2026, 9, 25).toISOString(), to: new Date(2026, 9, 26).toISOString() })
+  ok(none.includes('לא שלחתי הודעה לאף אחד מלבדך') && none.includes('רק לך'), `an empty window says so plainly: ${none}`)
+  ok(tool.run({ outreach: true, hours: 1 }).includes('לא שלחתי'), 'the tool takes hours and outreach')
+  const { config } = await import('./config.js')
+  config.auditOutreach = false
+  ok(tool.run({ outreach: true, hours: 1 }) === 'אין פעולות מתאימות ביומן', 'AUDIT_OUTREACH=off: the plain search')
+  config.auditOutreach = true
+  const { pickDomains } = await import('./domains.js')
+  ok([...pickDomains('עם מי דיברת הלילה?')].includes('memory') && [...pickDomains('למי שלחת הודעות?')].includes('memory'), 'the question opens the activity log')
+}
+
 // ── the agent loop writes a line for every kind of call ──────────────────────
 {
   const { runTurn } = await import('./agent.js')

@@ -143,7 +143,7 @@ export const DOMAINS = [
     id: 'memory',
     label: 'הזיכרון ויומן הפעולות',
     has: named('forget', 'forget_about', 'memory_pending', 'memory_confirm', 'memory_reject', 'audit_search'),
-    words: /זיכרון|תזכור|מה אתה יודע עליי|תשכח|תמחק את מה|מה עשית|פעולות|למה עשית/i,
+    words: /זיכרון|תזכור|מה אתה יודע עליי|תשכח|תמחק את מה|מה עשית|פעולות|למה עשית|למי (שלחת|דיברת|כתבת)|עם מי (דיברת|התכתבת)/i,
   },
 ]
 

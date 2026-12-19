@@ -6,7 +6,7 @@
 // like a secret are never stored, and results are cut to their opening. It never throws: a failing log must not stop a tool.
 import fs from 'node:fs'
 import path from 'node:path'
-import { DATA_DIR } from './config.js'
+import { DATA_DIR, config } from './config.js'
 import { redact } from './secret-logs.js'
 
 export const AUDIT_DIR = () => path.join(DATA_DIR, 'audit')
@@ -108,11 +108,26 @@ export function auditStats(days = 7, now = new Date()) {
 const when = (iso) => new Date(iso).toLocaleString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 const SOURCES = { whatsapp: 'וואטסאפ', task: 'משימה מתוזמנת', job: 'משימת רקע', tv: 'טלוויזיה', android_app: 'האפליקציה', discord: 'דיסקורד', panel: 'פאנל מרחוק' }
 
+// "Who did you talk to tonight?": Helper answers only Naor in WhatsApp and Discord, so anyone else heard from it only
+// through these tools. Every attempt is listed, sent or not, newest last. AUDIT_OUTREACH=off: the plain search only.
+const OUTREACH = { send_whatsapp_to: 'וואטסאפ', gmail_send: 'מייל', gmail_reply: 'מייל (תשובה)', gmail_draft_send: 'מייל (טיוטה)', instinct_chat: 'Instinct', ask_instinct: 'Instinct' }
+const toWhom = (r) => r.args.to || (OUTREACH[r.tool] === 'Instinct' ? 'Instinct' : r.args.message_id || r.args.draft_id ? 'השולח של המייל' : '')
+export function outreachText({ from, to = new Date().toISOString() } = {}) {
+  const rows = searchAudit({ from, to, limit: 200 })
+    .filter((r) => OUTREACH[r.tool] && !(r.tool === 'instinct_chat' && !['start', 'say'].includes(r.args.action)))
+    .reverse()
+  const span = `בין ${when(from)} ל-${when(to)}`
+  if (!rows.length) return `${span} לא שלחתי הודעה לאף אחד מלבדך, לפי יומן הפעולות. בוואטסאפ ובדיסקורד אני עונה רק לך.`
+  const status = (r) => (r.approval === 'declined' ? 'לא אישרת, לא נשלח' : r.approval === 'denied' ? 'נחסם' : r.ok ? 'נשלח' : `לא נשלח${r.error ? `: ${r.error}` : ''}`)
+  const said = (r) => clip(r.args.text || r.args.body || r.args.subject || '', 60)
+  return [`${span}, מלבדך (בוואטסאפ ובדיסקורד אני עונה רק לך):`, ...rows.map((r) => `• ${when(r.t)} · ${OUTREACH[r.tool]} · ${toWhom(r) || 'נמען לא ידוע'} · ${status(r)}${said(r) ? ` · "${said(r)}"` : ''}`)].join('\n')
+}
+
 // The model's view: "what did you do yesterday?", "did you send anything to Dani?".
 export const auditTools = [
   {
     name: 'audit_search',
-    description: 'יומן הפעילות שלך: מה הפעלת ומתי, מאיפה ביקשו, והאם המשתמש אישר. לשאלות כמו "מה עשית אתמול בלילה?" או "שלחת משהו לדני?".',
+    description: 'יומן הפעילות שלך: מה הפעלת ומתי, מאיפה ביקשו, והאם המשתמש אישר. לשאלות כמו "מה עשית אתמול בלילה?", "שלחת משהו לדני?" או "עם מי דיברת?" (אז outreach=true). ענה רק ממה שהיומן מחזיר.',
     parameters: {
       type: 'object',
       properties: {
@@ -120,11 +135,15 @@ export const auditTools = [
         tool: { type: 'string', description: 'שם כלי (או חלק ממנו)' },
         days: { type: 'number', description: 'כמה ימים אחורה, ברירת מחדל 2' },
         approval: { type: 'string', enum: ['approved', 'declined'], description: 'רק פעולות שאושרו או סורבו' },
+        hours: { type: 'number', description: 'כמה שעות אחורה, במקום days (למשל "מחצות" = השעות מאז 00:00)' },
+        outreach: { type: 'boolean', description: 'true לשאלות "למי שלחת?", "עם מי דיברת הלילה?": רק הודעות שיצאו לאנשים אחרים (וואטסאפ, מייל, Instinct), עם הנמען והאם נשלח' },
       },
       required: [],
     },
-    run({ q, tool, days, approval } = {}) {
-      const from = new Date(Date.now() - Math.max(0.1, Math.min(365, Number(days) || 2)) * 86400000).toISOString()
+    run({ q, tool, days, approval, hours, outreach } = {}) {
+      const span = Number(hours) > 0 ? Math.min(24 * 365, Number(hours)) * 3600000 : Math.max(0.1, Math.min(365, Number(days) || 2)) * 86400000
+      const from = new Date(Date.now() - span).toISOString()
+      if (outreach && config.auditOutreach) return outreachText({ from })
       const rows = searchAudit({ q, tool, approval, from, limit: 25 })
       if (!rows.length) return 'אין פעולות מתאימות ביומן'
       return rows

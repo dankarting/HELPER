@@ -143,6 +143,9 @@ const build = () => ({
   // the distance is used and the reminder says it is an estimate (src/prep.js roughMinutes).
   // PREP_PLACE_FALLBACK=off: a place the map does not know as written gets no leave reminder. On, it is tried without
   // its first part, then by its city when that is out of town (src/prep.js placeFallback).
+  // AUDIT_OUTREACH=off: "who did you talk to?" goes through the plain activity search. On, it lists only the messages
+  // that went to other people (WhatsApp, mail, Instinct), with whom and whether they were sent (src/audit.js).
+  auditOutreach: env('AUDIT_OUTREACH', 'on').toLowerCase() !== 'off',
   prepPlaceFallback: env('PREP_PLACE_FALLBACK', 'on').toLowerCase() !== 'off',
   prepRoughDrive: env('PREP_ROUGH_DRIVE', 'on').toLowerCase() !== 'off',
   prepEveningRetry: env('PREP_EVENING_RETRY', 'on').toLowerCase() !== 'off',
