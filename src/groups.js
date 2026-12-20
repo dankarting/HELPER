@@ -389,7 +389,9 @@ function addItem(s, item, nowMs) {
     return null
   }
   if (clean.type === 'homework' && clean.date) {
-    const prev = s.items.find((x) => x.g === item.g && x.type === 'homework' && x.date === clean.date)
+    // The same group's homework for the same day is one item, unless the two are for different subjects (English
+    // due Tuesday and maths due tomorrow can fall on the same day and are two pieces of work).
+    const prev = s.items.find((x) => x.g === item.g && x.type === 'homework' && x.date === clean.date && (!x.subject || !clean.subject || x.subject === clean.subject))
     if (prev) {
       if (clean.title.length > prev.title.length) prev.title = clean.title
       return null
