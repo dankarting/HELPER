@@ -23,6 +23,7 @@ import { chatModel, Aborted, modelsLine, brainModel, llm } from './llm.js'
 import { DESIGN_PROMPT } from './discord-guild.js'
 import { parseCommand } from './commands.js'
 import { fastCommand, fastAction } from './fast-commands.js'
+import { snoozeReply } from './snooze.js'
 import { loadUserTools } from './tool-builder.js'
 import { startMcp, mcpStatus } from './mcp.js'
 import { registerTool, hasToolNamed } from './toolkit/registry.js'
@@ -409,6 +410,9 @@ const wa = await startWhatsApp(async (m) => {
   // (src/thanks.js). WHATSAPP_THANKS_REACT=off sends it to the model as before.
   const heart = config.whatsappThanksReact && (!m.hasMedia || m.quotedMedia) && !m.location && !m.forwarded ? thanksReaction(text, state.history) : null
   if (heart) return wa.react(state.owner.jid, m.key, heart).catch(() => {})
+  // "עוד 10 דקות" right after a reminder rang: set again at once, no model (src/snooze.js).
+  const snoozed = m.forwarded || m.hasMedia || m.location ? null : snoozeReply(text, { quoted: m.quoted })
+  if (snoozed) return wa.send(state.owner.jid, snoozed)
   // "תדליק את האורות": no model and no queue, the light comes on while the turn before it may still be thinking.
   const quick = m.forwarded ? null : await fastCommand(text)
   if (quick) return wa.send(state.owner.jid, quick.reply)

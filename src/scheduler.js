@@ -20,6 +20,7 @@ import { weeklyDue, weekAhead, deadlineReminders, isoDay } from './study.js'
 import { examPrepJob, examFollowUpJob } from './exam-prep.js'
 import { phoneEnabled, phoneKeepAlive } from './phone.js'
 import { eveningPrep, dayPrep, staleLeave, alreadyThere } from './prep.js'
+import { noteRung } from './snooze.js'
 import { nightlyReview } from './self-learn.js'
 import { missionTick } from './missions.js'
 import { mayReachOut, markReachedOut, takeDueLoop, followUpPrompt, checkInContext } from './proactive.js'
@@ -69,6 +70,7 @@ async function reminders(notify) {
     // Missed while the computer was off: still delivered, and marked as late.
     const late = lateNote(was, now, LATE_AFTER)
     await notify(`⏰ *תזכורת${late}:* ${r.text}`, true, `reminder:${r.id}:${was}`)
+    noteRung(r, now)
   }
   save()
 }

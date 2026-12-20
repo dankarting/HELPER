@@ -52,6 +52,7 @@ const TESTS = [
   'src/brief-command-selftest.js',
   'src/ai-credit-selftest.js',
   'src/prep-selftest.js',
+  'src/snooze-selftest.js',
   'src/pc-bridge-selftest.js',
   'src/face-selftest.js',
   'src/webtop-selftest.js',

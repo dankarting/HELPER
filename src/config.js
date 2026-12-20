@@ -147,6 +147,9 @@ const build = () => ({
   // that went to other people (WhatsApp, mail, Instinct), with whom and whether they were sent (src/audit.js).
   // PREP_SKIP_THERE=off: a leave reminder always rings. On, it is dropped when a location he shared in the last 30
   // minutes is within 400 m of the place (src/prep.js alreadyThere).
+  // SNOOZE_FAST=off: "עוד 10 דקות" after a reminder goes to the model. On, it sets the reminder again at once
+  // (src/snooze.js).
+  snoozeFast: env('SNOOZE_FAST', 'on').toLowerCase() !== 'off',
   prepSkipThere: env('PREP_SKIP_THERE', 'on').toLowerCase() !== 'off',
   auditOutreach: env('AUDIT_OUTREACH', 'on').toLowerCase() !== 'off',
   prepPlaceFallback: env('PREP_PLACE_FALLBACK', 'on').toLowerCase() !== 'off',
