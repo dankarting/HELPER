@@ -85,6 +85,7 @@
     "check:discord": "node src/discord-selftest.js",
     "check:discord-server": "node src/discord-server-selftest.js",
     "check:discord-live": "node src/discord-live-selftest.js",
+    "check:pc-hearing": "node src/pc-hearing-selftest.js",
     "check:instinct": "node src/instinct-selftest.js",
     "check:instinct-continuity": "node src/instinct-continuity-selftest.js",
     "check:inflight": "node src/inflight-selftest.js",

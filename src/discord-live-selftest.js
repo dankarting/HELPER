@@ -437,5 +437,44 @@ class FakeSocket {
   v.hangup()
 }
 
+// ---------- 8. live.when() false (DISCORD_HEARING=pc with the PC connected): heard sentence by sentence ----------
+{
+  const log = { subs: [] }
+  const lib = {
+    VoiceConnectionStatus: { Ready: 'ready', Destroyed: 'destroyed' },
+    AudioPlayerStatus: { Playing: 'playing', Idle: 'idle' },
+    NoSubscriberBehavior: { Pause: 'pause' },
+    EndBehaviorType: { Manual: 0, AfterSilence: 1 },
+    joinVoiceChannel(o) {
+      o.adapterCreator({ onVoiceServerUpdate() {}, onVoiceStateUpdate() {}, destroy() {} })
+      return (log.conn = Object.assign(new EventEmitter(), {
+        destroy() {},
+        subscribe() {},
+        receiver: { speaking: new EventEmitter(), subscribe: (uid, o2) => (log.subs.push(o2.end.behavior), new PassThrough()) },
+      }))
+    },
+    entersState: async (x) => x,
+    createAudioPlayer: () => ({ state: { status: 'idle' }, play() {}, stop() {} }),
+    createAudioResource: (stream) => ({ stream }),
+    prism: { opus: { Decoder: class extends PassThrough {} } },
+  }
+  sockets.length = 0
+  let pcOn = true
+  const live = { getToken: async () => 'sutkn', keyterms: () => [], WebSocketImpl: FakeSocket, when: () => !pcOn }
+  const v = createVoice({ sendGateway: () => true, botId: () => 'bot', ownerId: () => '42', ask: async () => '', speakMp3: async () => null, transcribe: async () => '', rest: async () => ({}), load: async () => lib, checkEvery: 100000, live })
+  v.onGuildCreate({ id: 'g', name: 's', channels: [{ id: 'vc', name: 'v', type: 2 }], voice_states: [{ user_id: '42', channel_id: 'vc' }] })
+  await v.call({})
+  ok(!v.status().live, 'PC hearing on: the call does not listen live')
+  log.conn.receiver.speaking.emit('start', '42')
+  eq(log.subs, [1], 'PC hearing on: each sentence is recorded')
+  await wait(30)
+  eq(sockets.length, 0, 'PC hearing on: no ElevenLabs stream is opened')
+  v.hangup()
+  pcOn = false
+  await v.call({})
+  ok(v.status().live, 'PC off: the next call listens live with ElevenLabs, as before')
+  v.hangup()
+}
+
 console.log(`discord live selftest: ${passed} passed`)
 process.exit(0)

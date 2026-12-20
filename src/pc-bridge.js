@@ -17,6 +17,7 @@ export const MAX_AGE_SEC = 90
 const MAX_FRAME = 80 * 1024 * 1024
 const TIMEOUT_MS = {
   screenshot: 45000,
+  hearHebrew: 12000,
   webcamSnap: 30000,
   screenRecord: 120000,
   speakOnPc: 130000,
@@ -520,6 +521,8 @@ export async function homeHandlers() {
   handlers.faceAudio = (body) => facePc.faceAudio(body || {})
   handlers.faceSignal = (body) => facePc.faceSignal(body || {})
   handlers.faceClose = (body) => facePc.faceClose(body || {})
+  // Discord calls heard with this PC's Hebrew Whisper (DISCORD_HEARING=pc, src/pc-hearing.js). Not a model tool.
+  handlers.hearHebrew = (await import('./pc-hearing.js')).pcHearHandler()
   return handlers
 }
 

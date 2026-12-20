@@ -30,7 +30,7 @@ import { registerTool, hasToolNamed } from './toolkit/registry.js'
 import { status } from './status.js'
 import { maskSettingsUrl, startUi } from './ui.js'
 import { wakeEnabled, wakePc } from './wake.js'
-import { startPcBridgeServer, bridgeLabel, bridgeConnected } from './pc-bridge.js'
+import { startPcBridgeServer, bridgeLabel, bridgeConnected, remoteCall } from './pc-bridge.js'
 import { googleHomeTransport } from './google-home.js'
 import { tvConnected } from './tv-app.js'
 import { closeCloudBrowsers, cloudGoogleHomeOn, cloudWebtopOn, ensureCloudBrowser, ensureCloudWebtop, errandCloudOn } from './webtop-browser.js'
@@ -58,6 +58,7 @@ import * as schoolwork from './schoolwork.js'
 import { groupAdders } from './group-tools.js'
 import { startDiscord } from './discord.js'
 import { liveOn, elevenLiveToken } from './discord-live.js'
+import { pcHearingOn, pcTranscriber } from './pc-hearing.js'
 
 let reconciled = false
 import { scraplingEnabled, scraplingStatus } from './scrapling.js'
@@ -988,6 +989,15 @@ const panel = panelCfg.enabled
   : null
 if (panel) startPanelServer(panel, panelCfg)
 
+// What a Discord call is transcribed with: the cloud's usual transcription, or with DISCORD_HEARING=pc the home PC's
+// Hebrew Whisper while the bridge is up, the cloud's for any sentence the PC cannot take.
+function discordTranscribe() {
+  const prompt = () => hearingPrompt() || 'שיחה בעברית עם העוזר האישי הלפר.'
+  const cloud = (wav) => transcribeAudio(wav, 'audio/wav', { language: process.env.DISCORD_STT_LANGUAGE ?? 'he', prompt: prompt() })
+  const pc = pcTranscriber({ remoteCall, connected: bridgeConnected, fallback: cloud, prompt, log: (m) => console.log(`[discord] ${m}`) })
+  return (wav) => (pcHearingOn() ? pc(wav) : cloud(wav))
+}
+
 // The built-in Discord bot (src/discord.js). Off while DISCORD_TOKEN is empty. Its pairing code goes to WhatsApp.
 // Slash commands, server management and voice calls ride on the same bot (src/discord-commands.js).
 // A server design gets only the owner's description, never his memory or tools. DISCORD_VOICE=off turns calls off.
@@ -995,10 +1005,11 @@ startDiscord({
   ask: (text, media) => bridgeAsk(text, { voice: false, source: 'discord', media }),
   askVoice: (text) => bridgeAsk(text, { voice: true, source: 'discord-voice' }),
   design: async (description) => (await llm([{ role: 'system', content: DESIGN_PROMPT }, { role: 'user', content: description }], null, chatModel(), undefined, { max_completion_tokens: 6000 })).content || '',
-  voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav', { language: process.env.DISCORD_STT_LANGUAGE ?? 'he', prompt: hearingPrompt() || 'שיחה בעברית עם העוזר האישי הלפר.' }), canHear,
+  voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: discordTranscribe(), canHear: () => canHear() || (pcHearingOn() && bridgeConnected()),
     debugWav: '/tmp/helper-last-call.wav',
     // DISCORD_LIVE=on: hear him as he talks, like a ChatGPT voice chat (src/discord-live.js). Needs ElevenLabs.
-    live: liveOn() && config.elevenlabs.apiKey ? { getToken: () => elevenLiveToken({ apiKey: config.elevenlabs.apiKey }), keyterms: () => ['הלפר', ...vocabulary()] } : null,
+    // DISCORD_HEARING=pc: while the home PC is connected, its Hebrew Whisper hears the call instead (src/pc-hearing.js).
+    live: liveOn() && config.elevenlabs.apiKey ? { getToken: () => elevenLiveToken({ apiKey: config.elevenlabs.apiKey }), keyterms: () => ['הלפר', ...vocabulary()], when: () => !(pcHearingOn() && bridgeConnected()) } : null,
   },
   tellOwner: (text) => {
     if (!state.owner) throw new Error('וואטסאפ עוד לא מקושר')

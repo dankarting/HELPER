@@ -176,7 +176,7 @@ export function toWav16kMono(pcm) {
   return out
 }
 
-// live: null for the recorded way only, or { getToken, keyterms, WebSocketImpl?, cfg? } to listen live (discord-live.js).
+// live: null for the recorded way only, or { getToken, keyterms, WebSocketImpl?, cfg?, when? } to listen live (discord-live.js).
 export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000, debugWav = '', live = null }) {
   const guilds = new Map() // id -> { id, name, channels: Map(id -> { name, type }), voice: Map(userId -> channelId) }
   const adapters = new Map()
@@ -270,7 +270,8 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     const player = v.createAudioPlayer({ behaviors: { noSubscriber: v.NoSubscriberBehavior.Pause } })
     conn.subscribe(player)
     call = { guildId, channelId, conn, player, capturing: false, alone: 0, timer: null }
-    if (live && canHear()) startEar(call)
+    // live.when(): whether this call listens live (DISCORD_HEARING=pc hears sentence by sentence on the PC instead).
+    if (live && canHear() && (!live.when || live.when())) startEar(call)
     state.discordCallGuild = guildId
     save()
     conn.on('stateChange', (_, next) => {
