@@ -244,7 +244,9 @@ const build = () => ({
     apiKey: env('ELEVENLABS_API_KEY'),
     voiceId: env('ELEVENLABS_VOICE_ID'),
     ttsModel: env('ELEVENLABS_TTS_MODEL', 'eleven_v3'),
-    sttModel: env('ELEVENLABS_STT_MODEL', 'scribe_v1'),
+    // Scribe v3 (Naor chose it on Dec 21, about $0.20 per audio hour); a v3 the account cannot use falls back to
+    // scribe_v2, then scribe_v1 (src/media.js). ELEVENLABS_STT_MODEL=scribe_v1 goes back to the old model.
+    sttModel: env('ELEVENLABS_STT_MODEL', 'scribe_v3'),
     imageModel: env('ELEVENLABS_IMAGE_MODEL', 'gemini-2.5-flash-image'),
     videoModel: env('ELEVENLABS_VIDEO_MODEL', 'bytedance-seedance-v2-mini'),
   },

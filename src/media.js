@@ -28,15 +28,33 @@ async function fileText({ buffer, mime = '', name = '' }) {
 
 const ELEVEN = 'https://api.elevenlabs.io/v1'
 
+// The model that last answered, when it is not the one set (a fallback), for "/doctor".
+let sttUsed = ''
+export const sttFallbackUsed = () => (sttUsed && sttUsed !== config.elevenlabs.sttModel ? sttUsed : '')
+
+// The model set first, then older Scribe models, only when the request is refused for the model (a plan or account
+// that cannot use it): a voice note is never lost to a model change. Any other failure stops at once.
+const SCRIBE_BACKUP = ['scribe_v2', 'scribe_v1']
 async function elevenTranscribe({ buffer, mime, language = '' }) {
-  const form = new FormData()
-  form.append('model_id', config.elevenlabs.sttModel)
-  form.append('file', new Blob([buffer], { type: mime || 'audio/ogg' }), fileName(mime))
-  // A short clip with no language hint is often taken for another language and comes out as nonsense.
-  if (language) form.append('language_code', language)
-  const res = await fetch(`${ELEVEN}/speech-to-text`, { method: 'POST', headers: { 'xi-api-key': config.elevenlabs.apiKey }, body: form, signal: AbortSignal.timeout(120000) })
-  if (!res.ok) throw new Error(`תמלול נכשל, HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  return ((await res.json()).text || '').trim()
+  const models = [config.elevenlabs.sttModel, ...SCRIBE_BACKUP.filter((m) => m !== config.elevenlabs.sttModel)]
+  let last
+  for (const model of models) {
+    const form = new FormData()
+    form.append('model_id', model)
+    form.append('file', new Blob([buffer], { type: mime || 'audio/ogg' }), fileName(mime))
+    // A short clip with no language hint is often taken for another language and comes out as nonsense.
+    if (language) form.append('language_code', language)
+    const res = await fetch(`${ELEVEN}/speech-to-text`, { method: 'POST', headers: { 'xi-api-key': config.elevenlabs.apiKey }, body: form, signal: AbortSignal.timeout(120000) })
+    if (res.ok) {
+      if (sttUsed !== model) console.log(`[elevenlabs] transcription with ${model}`)
+      sttUsed = model
+      return ((await res.json()).text || '').trim()
+    }
+    last = new Error(`תמלול נכשל, HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
+    if (![400, 403, 404, 422].includes(res.status) || !/^scribe_/i.test(model)) throw last
+    console.error(`[elevenlabs] ${model} refused (${res.status}), trying an older model`)
+  }
+  throw last
 }
 
 async function elevenOpus(text) {
@@ -85,10 +103,10 @@ export const elevenSpeakMp3 = (text) => speakMp3(text)
 
 export const canHear = () => Boolean(config.elevenlabs.apiKey || config.voice.sttModel)
 // Which engine and model turn his voice into text, for "/doctor". scribe_v1 is the first ElevenLabs model, which
-// ElevenLabs lists as replaced by scribe_v2 and scribe_v3.
+// ElevenLabs lists as replaced by scribe_v2 and scribe_v3. fallback: an older model that answered instead.
 export function transcriber() {
   if (config.voice.sttModel) return { engine: /groq/i.test(config.voice.baseUrl) ? 'Groq' : config.voice.baseUrl.replace(/^https?:\/\//, '').split('/')[0], model: config.voice.sttModel, old: false }
-  if (config.elevenlabs.apiKey) return { engine: 'ElevenLabs', model: config.elevenlabs.sttModel, old: /^scribe_v1$/i.test(config.elevenlabs.sttModel) }
+  if (config.elevenlabs.apiKey) return { engine: 'ElevenLabs', model: config.elevenlabs.sttModel, old: /^scribe_v1$/i.test(config.elevenlabs.sttModel), fallback: sttFallbackUsed() }
   return null
 }
 // Edge needs no key. ElevenLabs and the OpenAI-compatible endpoint are optional providers.

@@ -101,6 +101,39 @@ config.voice.sttModel = 'gpt-4o-transcribe'
 calls = 0
 ok((await transcribeAudio(Buffer.from('x'))) === 'שלום' && calls === 1, 'non-Whisper model asked plainly')
 
+// 7b. ElevenLabs: Scribe v3 by default, an older Scribe when the account refuses it, no retry on other failures.
+{
+  const { transcriber } = await import('./media.js')
+  const keepModel = config.voice.sttModel
+  const keepKey = config.elevenlabs.apiKey
+  config.voice.sttModel = ''
+  config.elevenlabs.apiKey = 'test-eleven-key'
+  const asked = []
+  globalThis.fetch = async (url, init) => {
+    const f = Object.fromEntries([...init.body.entries()].filter(([k]) => k !== 'file'))
+    asked.push(f.model_id)
+    if (f.model_id === 'scribe_v3' && globalThis.__refuseV3) return new Response('{"detail":"model not available"}', { status: 422 })
+    if (globalThis.__down) return new Response('down', { status: 500 })
+    return new Response(JSON.stringify({ text: 'שלום' }), { status: 200 })
+  }
+  ok(config.elevenlabs.sttModel === 'scribe_v3', 'Scribe v3 is the default')
+  ok((await transcribeAudio(Buffer.from('x'), 'audio/ogg', { language: 'he' })) === 'שלום' && asked.join() === 'scribe_v3', 'asked with scribe_v3 only')
+  ok(transcriber().model === 'scribe_v3' && !transcriber().old && !transcriber().fallback, '/doctor: v3, not old, no fallback')
+  asked.length = 0
+  globalThis.__refuseV3 = true
+  ok((await transcribeAudio(Buffer.from('x'), 'audio/ogg', { language: 'he' })) === 'שלום' && asked.join() === 'scribe_v3,scribe_v2', 'v3 refused: v2 answers, the voice note is not lost')
+  ok(transcriber().fallback === 'scribe_v2', '/doctor says the older model is the one working')
+  asked.length = 0
+  globalThis.__refuseV3 = false
+  globalThis.__down = true
+  let threw = ''
+  try { await transcribeAudio(Buffer.from('x'), 'audio/ogg', { language: 'he' }) } catch (e) { threw = e.message }
+  ok(threw && asked.length >= 1 && asked.every((m) => m === 'scribe_v3'), 'a server failure is not retried on other models')
+  globalThis.__down = false
+  config.voice.sttModel = keepModel
+  config.elevenlabs.apiKey = keepKey
+}
+
 // 8. The off switch: no hint, no prompt, no cleaning, no notes, and the tool disappears.
 process.env.HEARING_BOOST = 'off'
 ok(h.sttLanguage() === '' && h.hearingPrompt() === '' && h.cleanHeard('תודה רבה לצפייה') === 'תודה רבה לצפייה', 'off switch turns it all off')

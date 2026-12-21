@@ -47,6 +47,8 @@ ok(/הכול מחובר/.test(clean) && /אין כישלונות/.test(clean), '
 // Which model hears him: shown, and an old one is named as old.
 const heard = d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: { engine: 'ElevenLabs', model: 'scribe_v1', old: true } })
 ok(/תמלול: ElevenLabs, דגם scribe_v1/.test(heard) && /החליף/.test(heard), 'the transcription model is shown, and an old one is called old')
+const fell = d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: { engine: 'ElevenLabs', model: 'scribe_v3', old: false, fallback: 'scribe_v2' } })
+ok(/דגם scribe_v3/.test(fell) && /עובד עכשיו עם scribe_v2/.test(fell) && !/החליף/.test(fell), 'a fallback model is named in /doctor')
 const heardNew = d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: { engine: 'Groq', model: 'whisper-large-v3', old: false } })
 ok(/Groq, דגם whisper-large-v3/.test(heardNew) && !/החליף/.test(heardNew), 'a current model is not called old')
 ok(/לא מוגדר/.test(d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: null })), 'no transcription is said plainly')
