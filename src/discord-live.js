@@ -6,6 +6,9 @@
 // English the second one, so English words inside Hebrew (a vocabulary drill, a name) come out in English letters.
 // The words Helper should hear right (his name, Helper's, people and places he talks about) go along as keyterms.
 //
+// DISCORD_LIVE_PROVIDER=gemini hears him with Gemini's live transcription (gemini-transcribe-live-1, GEMINI_API_KEY)
+// instead: Hebrew and English, his words as custom vocabulary; the turn ends on the pause (Gemini has no turn prediction).
+//
 // DISCORD_LIVE=on turns it on (off by default). Without it, or if the live service refuses (key, quota, network),
 // a call goes on with the older way: each burst of speech is recorded and sent as one file.
 //
@@ -14,6 +17,9 @@
 
 const ELEVEN_WS = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime'
 const ELEVEN_TOKEN = 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe'
+// Gemini live transcription (DISCORD_LIVE_PROVIDER=gemini): the Live API's dedicated speech-to-text model.
+const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'
+const BCP47 = { he: 'he-IL', en: 'en-US', ar: 'ar-IL', ru: 'ru-RU', fr: 'fr-FR', es: 'es-ES' }
 const TICK_MS = 100
 const SILENCE_100MS = Buffer.alloc(3200) // 100 ms of 16 kHz mono 16-bit silence
 const MAX_CHUNK = 32000 // 1 s of audio per message at most
@@ -27,11 +33,18 @@ const num = (name, min, max, dflt) => {
   return process.env[name] !== undefined && process.env[name] !== '' && Number.isFinite(n) && n >= min && n <= max ? n : dflt
 }
 
+// Which live service hears him: elevenlabs (Scribe v3 Live, the default) or gemini (gemini-transcribe-live-1).
+export function liveProvider() {
+  return /^gemini$/i.test(String(process.env.DISCORD_LIVE_PROVIDER || '').trim()) ? 'gemini' : 'elevenlabs'
+}
+
 export function liveConfig() {
   const lang = String(process.env.DISCORD_LIVE_LANGUAGE ?? 'he').trim()
   const also = String(process.env.DISCORD_LIVE_ALSO ?? 'en').trim()
+  const provider = liveProvider()
   return {
-    model: String(process.env.DISCORD_LIVE_MODEL || 'scribe_v3_live').trim(),
+    provider,
+    model: String(process.env.DISCORD_LIVE_MODEL || (provider === 'gemini' ? 'gemini-transcribe-live-1' : 'scribe_v3_live')).trim(),
     language: /^(auto|off)$/i.test(lang) ? '' : lang,
     also: /^(off|none)$/i.test(also) ? [] : also.split(/[\s,]+/).filter(Boolean),
     // How sure the model must be that he finished before Helper answers (0.7 sooner, 0.95 more patient).
@@ -75,6 +88,28 @@ export function liveUrl(cfg = liveConfig(), { token = '', keyterms = [] } = {}) 
   for (const k of liveKeyterms(keyterms)) q.append('keyterms', k)
   return `${ELEVEN_WS}?${q}`
 }
+
+// Gemini: the first message on the socket says what the session is. Hebrew first and English second (BCP-47), his
+// words as custom vocabulary (up to 1000), verbatim text, and the server's own voice activity detection with the
+// same pause that ends a turn as the ElevenLabs setting.
+export function geminiSetup(cfg = liveConfig(), { keyterms = [] } = {}) {
+  const code = (l) => BCP47[l] || l
+  const langs = [cfg.language, ...cfg.also].filter(Boolean).map(code)
+  const transcription = { languageCodes: [...new Set(langs)] }
+  const vocab = liveKeyterms(keyterms)
+  if (vocab.length) transcription.customVocabulary = vocab
+  return {
+    setup: {
+      model: `models/${cfg.model}`,
+      generationConfig: { responseModalities: ['TEXT'] },
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: Math.round(cfg.silenceS * 1000), prefixPaddingMs: 200 } },
+      inputAudioTranscription: transcription,
+    },
+  }
+}
+
+// The Gemini key goes in the address (that is how the Live API takes it from a server). The address is never logged.
+export const geminiUrl = (key) => `${GEMINI_WS}?key=${encodeURIComponent(key)}`
 
 // A single-use token, so the socket can be opened without putting the API key in a header (Node's WebSocket has none).
 export async function elevenLiveToken({ apiKey, fetchImpl = globalThis.fetch } = {}) {
@@ -152,19 +187,29 @@ export function createLiveEar({ getToken, keyterms = () => [], previousText = ()
     nextToken.catch(() => (nextToken = null))
   }
 
+  const gemini = cfg.provider === 'gemini'
+  const raw = (msg) => {
+    try {
+      ws.send(JSON.stringify(msg))
+    } catch (e) {
+      log(`live send: ${e.message}`)
+    }
+  }
   function send(audio, commit = false) {
     if (!ws || !open) return
+    if (gemini) {
+      raw({ realtimeInput: { audio: { data: audio.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } })
+      // The end of the stream makes Gemini finish the turn it is still holding.
+      if (commit) raw({ realtimeInput: { audioStreamEnd: true } })
+      return
+    }
     const msg = { message_type: 'input_audio_chunk', audio_base_64: audio.toString('base64'), commit, sample_rate: 16000 }
     if (first) {
       const prev = String(previousText() || '').replace(/\s+/g, ' ').trim().slice(-300)
       if (prev) msg.previous_text = prev
       first = false
     }
-    try {
-      ws.send(JSON.stringify(msg))
-    } catch (e) {
-      log(`live send: ${e.message}`)
-    }
+    raw(msg)
   }
 
   function tick() {
@@ -201,7 +246,7 @@ export function createLiveEar({ getToken, keyterms = () => [], previousText = ()
     prefetch()
     let sock
     try {
-      sock = new WebSocketImpl(liveUrl(cfg, { token: t, keyterms: keyterms() }))
+      sock = new WebSocketImpl(gemini ? geminiUrl(t) : liveUrl(cfg, { token: t, keyterms: keyterms() }))
     } catch (e) {
       opening = false
       dead = true
@@ -212,6 +257,15 @@ export function createLiveEar({ getToken, keyterms = () => [], previousText = ()
     let started = false
     sock.onopen = () => {
       if (ws !== sock) return
+      // Gemini takes audio only after it answers the setup (setupComplete).
+      if (gemini) {
+        try {
+          sock.send(JSON.stringify(geminiSetup(cfg, { keyterms: keyterms() })))
+        } catch (e) {
+          log(`live setup: ${e.message}`)
+        }
+        return
+      }
       open = true
       tick()
     }
@@ -223,6 +277,7 @@ export function createLiveEar({ getToken, keyterms = () => [], previousText = ()
       } catch {
         return
       }
+      if (gemini) return onGemini(m)
       const type = m.message_type
       if (type === 'session_started') started = true
       else if (type === 'partial_transcript') {
@@ -240,6 +295,26 @@ export function createLiveEar({ getToken, keyterms = () => [], previousText = ()
         }
       }
     }
+    function onGemini(m) {
+      if (m.setupComplete) {
+        started = true
+        open = true
+        return tick()
+      }
+      const sc = m.serverContent
+      if (sc?.interimInputTranscription) {
+        uncommitted = String(sc.interimInputTranscription.text || '').trim()
+        onPartial(uncommitted)
+      }
+      if (sc?.inputTranscription) {
+        const text = String(sc.inputTranscription.text || '').trim()
+        uncommitted = ''
+        if (text) onCommit(text)
+      }
+      // The server is about to end the session (its time limit): close now, the next words open a new one.
+      if (m.goAway) close()
+      if (m.error) log(`live: gemini error: ${String(m.error.message || m.error).slice(0, 160)}`)
+    }
     sock.onerror = () => {}
     sock.onclose = (ev) => {
       if (ws !== sock) return
@@ -249,7 +324,7 @@ export function createLiveEar({ getToken, keyterms = () => [], previousText = ()
       // Closed before the session even started: the service refused us (bad key, no access to the model).
       if (!started && !dead) {
         dead = true
-        log(`live: the stream closed before it started (code ${ev?.code ?? '?'})`)
+        log(`live: the stream closed before it started (code ${ev?.code ?? '?'}${ev?.reason ? `, ${String(ev.reason).slice(0, 120)}` : ''})`)
         onFatal('closed')
       }
     }

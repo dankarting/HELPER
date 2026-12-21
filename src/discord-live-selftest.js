@@ -9,7 +9,7 @@ import { PassThrough } from 'node:stream'
 process.env.HELPER_ENV_FILE = '/nonexistent/.env'
 process.env.HELPER_DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'helper-discord-live-'))
 for (const k of Object.keys(process.env)) if (k.startsWith('DISCORD_LIVE')) delete process.env[k]
-const { liveOn, liveConfig, liveUrl, liveKeyterms, createDownsampler, createLiveEar, speechPieces, elevenLiveToken } = await import('./discord-live.js')
+const { liveOn, liveConfig, liveUrl, liveKeyterms, createDownsampler, createLiveEar, speechPieces, elevenLiveToken, liveProvider, geminiSetup, geminiUrl } = await import('./discord-live.js')
 const { createVoice, TAPS, rms, BARGE_IN_FRAMES } = await import('./discord-voice.js')
 
 let passed = 0
@@ -229,6 +229,84 @@ class FakeSocket {
   await until(() => ear3.dead)
   ok(ear3.dead, 'no token: back to the recorded way')
   ear3.stop()
+}
+
+// ---------- 5b. the same ear on Gemini's live transcription ----------
+{
+  eq(liveProvider(), 'elevenlabs', 'ElevenLabs by default')
+  process.env.DISCORD_LIVE_PROVIDER = 'gemini'
+  const c = liveConfig()
+  eq([c.provider, c.model], ['gemini', 'gemini-transcribe-live-1'], 'DISCORD_LIVE_PROVIDER=gemini')
+  const setup = geminiSetup(c, { keyterms: ['נאור', 'הלפר'] }).setup
+  eq(setup.model, 'models/gemini-transcribe-live-1')
+  eq(setup.generationConfig.responseModalities, ['TEXT'], 'text only: Gemini hears, Helper answers')
+  eq(setup.inputAudioTranscription.languageCodes, ['he-IL', 'en-US'], 'Hebrew first, English second')
+  eq(setup.inputAudioTranscription.customVocabulary, ['נאור', 'הלפר'], 'his words as custom vocabulary')
+  eq(setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs, 1500, 'the same pause ends a turn')
+  ok(geminiUrl('k y').endsWith('BidiGenerateContent?key=k%20y'), 'the key goes in the address, encoded')
+  process.env.DISCORD_LIVE_LANGUAGE = 'auto'
+  process.env.DISCORD_LIVE_ALSO = 'off'
+  eq(geminiSetup(liveConfig()).setup.inputAudioTranscription.languageCodes, [], 'auto: Gemini detects the language')
+  delete process.env.DISCORD_LIVE_LANGUAGE
+  delete process.env.DISCORD_LIVE_ALSO
+
+  sockets.length = 0
+  let clock = 1000
+  const partials = []
+  const commits = []
+  const fatal = []
+  const ear = createLiveEar({
+    getToken: async () => 'gkey',
+    keyterms: () => ['נאור'],
+    previousText: () => 'מה תרצה?',
+    onPartial: (t) => partials.push(t),
+    onCommit: (t) => commits.push(t),
+    onFatal: (w) => fatal.push(w),
+    cfg: { ...liveConfig(), idleMs: 500 },
+    WebSocketImpl: FakeSocket,
+    now: () => clock,
+    tickMs: 10,
+  })
+  ear.feed(Buffer.alloc(640, 1))
+  await until(() => sockets.length === 1)
+  const s = sockets[0]
+  ok(s.url.includes('generativelanguage.googleapis.com') && s.url.endsWith('?key=gkey'), 'opens Gemini Live with the key')
+  s.onopen()
+  eq(Object.keys(s.sent[0]), ['setup'], 'the setup goes first')
+  eq(s.sent[0].setup.inputAudioTranscription.customVocabulary, ['נאור'])
+  await wait(40)
+  eq(s.sent.length, 1, 'no audio before Gemini answers the setup')
+  s.msg({ setupComplete: {} })
+  await until(() => s.sent.length >= 2)
+  const a1 = s.sent[1].realtimeInput.audio
+  eq([a1.mimeType, Buffer.from(a1.data, 'base64').length], ['audio/pcm;rate=16000', 640], 'his audio, 16 kHz PCM')
+  ok(!JSON.stringify(s.sent).includes('previous_text'), 'no ElevenLabs fields go to Gemini')
+  await until(() => s.sent.length >= 4)
+  ok(Buffer.from(s.sent[3].realtimeInput.audio.data, 'base64').every((x) => x === 0), 'gaps are filled with silence')
+  s.msg({ serverContent: { interimInputTranscription: { text: 'מה ה' } } })
+  s.msg({ serverContent: { inputTranscription: { text: 'מה השעה?' } } })
+  eq([partials, commits], [['מה ה'], ['מה השעה?']], 'interim and final text are passed on')
+  s.msg({ serverContent: { interimInputTranscription: { text: 'ו' } } })
+  clock += 600
+  await until(() => s.closed)
+  ok(s.sent.some((m) => m.realtimeInput?.audioStreamEnd), 'a pending turn is finished before closing')
+  // Gemini asks to go away (session time limit): closed now, reopened on the next words.
+  ear.feed(Buffer.alloc(320, 2))
+  await until(() => sockets.length === 2)
+  sockets[1].onopen()
+  sockets[1].msg({ setupComplete: {} })
+  sockets[1].msg({ goAway: { timeLeft: '10s' } })
+  ok(sockets[1].closed && !ear.dead, 'goAway closes without giving up')
+  ear.feed(Buffer.alloc(320, 2))
+  await until(() => sockets.length === 3)
+  eq(sockets.length, 3, 'and a new session opens when he talks')
+  // Refused at setup (bad key, no access to the model): closed before setupComplete, back to the recorded way.
+  sockets[2].onopen()
+  sockets[2].close(1008)
+  await until(() => ear.dead)
+  ok(ear.dead && fatal.length === 1, 'a refused setup gives up live listening')
+  ear.stop()
+  delete process.env.DISCORD_LIVE_PROVIDER
 }
 
 // ---------- 6. a live call ----------

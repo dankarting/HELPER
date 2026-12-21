@@ -57,7 +57,7 @@ import * as groups from './groups.js'
 import * as schoolwork from './schoolwork.js'
 import { groupAdders } from './group-tools.js'
 import { startDiscord } from './discord.js'
-import { liveOn, elevenLiveToken } from './discord-live.js'
+import { liveOn, liveProvider, elevenLiveToken } from './discord-live.js'
 
 let reconciled = false
 import { scraplingEnabled, scraplingStatus } from './scrapling.js'
@@ -998,7 +998,12 @@ startDiscord({
   voice: process.env.DISCORD_VOICE === 'off' ? null : { speakMp3, transcribe: (wav) => transcribeAudio(wav, 'audio/wav', { language: process.env.DISCORD_STT_LANGUAGE ?? 'he', prompt: hearingPrompt() || 'שיחה בעברית עם העוזר האישי הלפר.' }), canHear,
     debugWav: '/tmp/helper-last-call.wav',
     // DISCORD_LIVE=on: hear him as he talks, like a ChatGPT voice chat (src/discord-live.js). Needs ElevenLabs.
-    live: liveOn() && config.elevenlabs.apiKey ? { getToken: () => elevenLiveToken({ apiKey: config.elevenlabs.apiKey }), keyterms: () => ['הלפר', ...vocabulary()] } : null,
+    // DISCORD_LIVE_PROVIDER=gemini: Gemini's live transcription instead (GEMINI_API_KEY).
+    live: !liveOn()
+      ? null
+      : liveProvider() === 'gemini'
+        ? config.geminiApi.key ? { getToken: async () => config.geminiApi.key, keyterms: () => ['הלפר', ...vocabulary()] } : null
+        : config.elevenlabs.apiKey ? { getToken: () => elevenLiveToken({ apiKey: config.elevenlabs.apiKey }), keyterms: () => ['הלפר', ...vocabulary()] } : null,
   },
   tellOwner: (text) => {
     if (!state.owner) throw new Error('וואטסאפ עוד לא מקושר')
