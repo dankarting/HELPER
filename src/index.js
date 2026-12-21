@@ -58,6 +58,7 @@ import * as schoolwork from './schoolwork.js'
 import { groupAdders } from './group-tools.js'
 import { startDiscord } from './discord.js'
 import { liveOn, liveProvider, elevenLiveToken } from './discord-live.js'
+import { stsOn, stsInstructions } from './discord-sts.js'
 
 let reconciled = false
 import { scraplingEnabled, scraplingStatus } from './scrapling.js'
@@ -1004,6 +1005,8 @@ startDiscord({
       : liveProvider() === 'gemini'
         ? config.geminiApi.key ? { getToken: async () => config.geminiApi.key, keyterms: () => ['הלפר', ...vocabulary()] } : null
         : config.elevenlabs.apiKey ? { getToken: () => elevenLiveToken({ apiKey: config.elevenlabs.apiKey }), keyterms: () => ['הלפר', ...vocabulary()] } : null,
+    // DISCORD_STS=gemini: talk straight with Gemini Live (it hears and speaks; Helper answers through ask_helper).
+    sts: stsOn() && config.geminiApi.key ? { apiKey: config.geminiApi.key, instructions: stsInstructions(config.ownerName) } : null,
   },
   tellOwner: (text) => {
     if (!state.owner) throw new Error('וואטסאפ עוד לא מקושר')

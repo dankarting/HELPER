@@ -483,6 +483,208 @@ class FakeSocket {
   ok(sockets.every((x) => x.closed || x === s), 'no stream is left open')
 }
 
+// ---------- 6b. Gemini Live, speech to speech ----------
+{
+  const { stsOn, stsConfig, stsSetup, stsInstructions, createUpsampler, createGeminiCall, ASK_HELPER } = await import('./discord-sts.js')
+  ok(!stsOn(), 'Gemini Live is off by default')
+  process.env.DISCORD_STS = 'gemini'
+  ok(stsOn(), 'DISCORD_STS=gemini')
+  delete process.env.DISCORD_STS
+  const c = stsConfig()
+  eq([c.model, c.language, c.silenceMs, c.idleMs], ['gemini-live-1', 'he-IL', 800, 30000], 'defaults')
+  const st = stsSetup(c, { instructions: stsInstructions('נאור'), handle: 'h1' }).setup
+  eq(st.model, 'models/gemini-live-1')
+  eq(st.generationConfig.responseModalities, ['AUDIO'], 'Gemini answers in its own voice')
+  eq(st.generationConfig.speechConfig.languageCode, 'he-IL', 'in Hebrew')
+  ok(!st.generationConfig.speechConfig.voiceConfig, 'default voice unless one is chosen')
+  eq(st.tools[0].functionDeclarations[0].name, 'ask_helper', 'one tool: ask Helper')
+  ok(/נאור/.test(st.systemInstruction.parts[0].text) && /ask_helper/.test(st.systemInstruction.parts[0].text), 'it knows who he is and to ask Helper')
+  eq(st.sessionResumption, { handle: 'h1' }, 'the conversation goes on after a reconnect')
+  ok(st.contextWindowCompression && st.inputAudioTranscription && st.outputAudioTranscription)
+  eq(ASK_HELPER.parameters.required, ['request'])
+  process.env.DISCORD_STS_VOICE = 'Kore'
+  eq(stsSetup(stsConfig()).setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore', 'a chosen voice')
+  delete process.env.DISCORD_STS_VOICE
+
+  // 24 kHz mono to 48 kHz stereo.
+  const up = createUpsampler()
+  const mono = Buffer.alloc(8)
+  ;[0, 1000, 2000, 3000].forEach((x, i) => mono.writeInt16LE(x, i * 2))
+  const out = up.push(mono)
+  eq(out.length, 32, 'twice the samples, two channels')
+  const at = (i) => out.readInt16LE(i * 2)
+  eq([at(0), at(1), at(2), at(3), at(4), at(6)], [0, 0, 0, 0, 500, 1000], 'halfway samples in between, both channels')
+  const next = Buffer.alloc(2)
+  next.writeInt16LE(4000)
+  eq(up.push(next).readInt16LE(0), 3500, 'carries over between chunks')
+
+  // The conversation with a stand-in Gemini.
+  sockets.length = 0
+  let clock = 1000
+  const heardG = []
+  const saidG = []
+  const audio = []
+  let interrupted = 0
+  let turnEnds = 0
+  const fatal = []
+  const asks = []
+  const g = createGeminiCall({
+    apiKey: 'gk',
+    askHelper: async (r) => (asks.push(r), 'יש לך פגישה בשמונה'),
+    onAudio: (b) => audio.push(b),
+    onTurnEnd: () => turnEnds++,
+    onInterrupted: () => interrupted++,
+    onHeard: (t) => heardG.push(t),
+    onSaid: (t) => saidG.push(t),
+    onFatal: (w) => fatal.push(w),
+    cfg: { ...stsConfig(), idleMs: 500 },
+    WebSocketImpl: FakeSocket,
+    now: () => clock,
+    tickMs: 10,
+  })
+  g.say('שלום')
+  await until(() => sockets.length === 1)
+  const s = sockets[0]
+  ok(s.url.endsWith('BidiGenerateContent?key=gk'), 'Gemini Live with the key')
+  s.onopen()
+  eq(s.sent[0].setup.model, 'models/gemini-live-1', 'setup first')
+  s.msg({ setupComplete: {} })
+  await until(() => s.sent.some((m) => m.realtimeInput?.text))
+  eq(s.sent.find((m) => m.realtimeInput?.text).realtimeInput.text, 'שלום', 'the greeting goes in as text')
+  g.feed(Buffer.alloc(640, 3))
+  ok(await until(() => s.sent.some((m) => m.realtimeInput?.audio && Buffer.from(m.realtimeInput.audio.data, 'base64')[0] === 3)), 'his audio goes to Gemini')
+  s.msg({ sessionResumptionUpdate: { resumable: true, newHandle: 'H2' } })
+  // Gemini answers in voice.
+  s.msg({ serverContent: { inputTranscription: { text: 'מה יש לי ' } } })
+  s.msg({ serverContent: { inputTranscription: { text: 'היום?' } } })
+  s.msg({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_helper', args: { request: 'מה יש לי היום?' } }] } })
+  await until(() => s.sent.some((m) => m.toolResponse))
+  eq(asks, ['מה יש לי היום?'], 'Gemini asks Helper')
+  const tr = s.sent.find((m) => m.toolResponse).toolResponse.functionResponses[0]
+  eq([tr.id, tr.name, tr.response.result], ['c1', 'ask_helper', 'יש לך פגישה בשמונה'], "Helper's answer goes back to Gemini")
+  s.msg({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(480).toString('base64') } }] }, outputTranscription: { text: 'יש לך פגישה בשמונה.' } } })
+  eq(audio.length, 1, 'its voice is passed on to be played')
+  s.msg({ serverContent: { turnComplete: true } })
+  eq([heardG, saidG], [['מה יש לי היום?'], ['יש לך פגישה בשמונה.']], 'what he said and what Gemini said, for the log')
+  eq(turnEnds, 1)
+  s.msg({ serverContent: { interrupted: true } })
+  eq(interrupted, 1, 'he cut it off: playback stops')
+  // A tool call Gemini cancelled is not answered.
+  let release
+  const slow = createGeminiCall({ apiKey: 'k', askHelper: () => new Promise((r) => (release = r)), WebSocketImpl: FakeSocket, tickMs: 10 })
+  slow.feed(Buffer.alloc(320))
+  await until(() => sockets.length === 2)
+  sockets[1].onopen()
+  sockets[1].msg({ setupComplete: {} })
+  sockets[1].msg({ toolCall: { functionCalls: [{ id: 'x', name: 'ask_helper', args: { request: 'משהו' } }] } })
+  sockets[1].msg({ toolCallCancellation: { ids: ['x'] } })
+  await until(() => typeof release === 'function')
+  release('תשובה')
+  await wait(30)
+  ok(!sockets[1].sent.some((m) => m.toolResponse), 'a cancelled call gets no answer')
+  slow.stop()
+  // Quiet for a while: closed; the next words reopen it and the conversation resumes.
+  clock += 600
+  await until(() => s.closed)
+  ok(s.closed && !g.dead, 'closed after a quiet while')
+  g.feed(Buffer.alloc(320))
+  await until(() => sockets.length === 3)
+  sockets[2].onopen()
+  eq(sockets[2].sent[0].setup.sessionResumption, { handle: 'H2' }, 'the next session resumes the conversation')
+  // Refused (bad key): gives up for the call.
+  sockets[2].close(1008)
+  await until(() => g.dead)
+  ok(g.dead && fatal.length === 1, 'refused: back to the usual way')
+  g.stop()
+
+  // In a call: alone with the bot, Gemini Live; it plays Gemini's voice and stops when he cuts in.
+  const OWNER = '42'
+  const log = { subs: [], plays: [], stops: 0 }
+  const lib = {
+    VoiceConnectionStatus: { Ready: 'ready', Destroyed: 'destroyed' },
+    AudioPlayerStatus: { Playing: 'playing', Idle: 'idle' },
+    NoSubscriberBehavior: { Pause: 'pause' },
+    EndBehaviorType: { Manual: 0, AfterSilence: 1 },
+    StreamType: { Raw: 'raw' },
+    joinVoiceChannel(o) {
+      o.adapterCreator({ onVoiceServerUpdate() {}, onVoiceStateUpdate() {}, destroy() {} })
+      return (log.conn = Object.assign(new EventEmitter(), {
+        destroy() {
+          this.emit('stateChange', {}, { status: 'destroyed' })
+        },
+        subscribe() {},
+        receiver: {
+          speaking: new EventEmitter(),
+          subscribe: (uid, o2) => {
+            log.subs.push(o2.end.behavior)
+            log.stream = new PassThrough()
+            return log.stream
+          },
+        },
+      }))
+    },
+    entersState: async (x) => x,
+    createAudioPlayer: () => (log.player = { state: { status: 'idle' }, play: (r) => log.plays.push(r), stop: () => log.stops++ }),
+    createAudioResource: (stream, opts) => ({ stream, opts }),
+    prism: { opus: { Decoder: class extends PassThrough {} } },
+  }
+  sockets.length = 0
+  const spokenTts = []
+  const asked = []
+  const v = createVoice({
+    sendGateway: () => true,
+    botId: () => 'bot',
+    ownerId: () => OWNER,
+    ask: async (t) => (asked.push(t), 'תשובת הלפר'),
+    speakMp3: async (t) => (spokenTts.push(t), Buffer.from('mp3')),
+    transcribe: async () => 'מוקלט',
+    rest: async () => ({}),
+    load: async () => lib,
+    checkEvery: 100000,
+    sts: { apiKey: 'gk', WebSocketImpl: FakeSocket },
+  })
+  v.onGuildCreate({ id: 'g', name: 's', channels: [{ id: 'vc', name: 'v', type: 2 }], voice_states: [{ user_id: OWNER, channel_id: 'vc' }] })
+  await v.call({})
+  ok(v.status().gemini, 'the call talks with Gemini Live')
+  await until(() => sockets.length === 1)
+  const gs = sockets[0]
+  gs.onopen()
+  gs.msg({ setupComplete: {} })
+  await until(() => gs.sent.some((m) => m.realtimeInput?.text))
+  eq(spokenTts, [], 'Gemini says hello itself, not the TTS voice')
+  log.conn.receiver.speaking.emit('start', OWNER)
+  eq(log.subs, [0], 'one open stream of his voice')
+  for (const f of frames(5, 0.2)) log.stream.write(f)
+  ok(await until(() => gs.sent.filter((m) => m.realtimeInput?.audio).length >= 1), 'his voice reaches Gemini')
+  gs.msg({ toolCall: { functionCalls: [{ id: 't', name: 'ask_helper', args: { request: 'תזכיר לי מחר' } }] } })
+  await until(() => asked.length === 1)
+  eq(asked, ['תזכיר לי מחר'], "Helper does the work, through Helper's usual answer")
+  gs.msg({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(960).toString('base64') } }] } } })
+  eq(log.plays.length, 1, "Gemini's voice is played")
+  eq(log.plays[0].opts.inputType, 'raw', 'as raw 48 kHz PCM')
+  const chunks = []
+  log.plays[0].stream.on('data', (d) => chunks.push(d))
+  gs.msg({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(960).toString('base64') } }] } } })
+  await wait(10)
+  eq(log.plays.length, 1, 'one playback per answer')
+  eq(Buffer.concat(chunks).length, 3840 * 2, 'each 24 kHz mono chunk is played as 48 kHz stereo')
+  gs.msg({ serverContent: { interrupted: true } })
+  eq(log.stops, 1, 'he talked over it: stops at once')
+  gs.msg({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(96).toString('base64') } }] } } })
+  eq(log.plays.length, 2, 'the next answer plays again')
+  // Someone joins the room: not Gemini Live any more; his next words go the usual way.
+  v.onVoiceStateUpdate({ guild_id: 'g', user_id: '77', channel_id: 'vc' })
+  ok(!v.status().gemini, 'not with someone else in the room')
+  log.stream.write(frames(1, 0.2)[0])
+  await wait(20)
+  log.conn.receiver.speaking.emit('start', OWNER)
+  eq(log.subs.at(-1), 1, 'the usual recorded way (Helper only when called by name)')
+  v.onVoiceStateUpdate({ guild_id: 'g', user_id: '77', channel_id: null })
+  ok(v.status().gemini, 'alone again: Gemini Live again')
+  ok(v.hangup() && !v.connected())
+  ok(gs.closed, 'the Gemini session is closed on hangup')
+}
+
 // ---------- 7. without DISCORD_LIVE the call is exactly as before ----------
 {
   const log = { subs: [] }

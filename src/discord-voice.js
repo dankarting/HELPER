@@ -6,9 +6,10 @@
 //
 // The audio stack is @discordjs/voice (which also handles Discord's end-to-end voice encryption, DAVE) with
 // opusscript and ffmpeg. It is loaded only when a call starts; without it, everything else still works.
-import { Readable, Transform } from 'node:stream'
+import { PassThrough, Readable, Transform } from 'node:stream'
 import { writeFile } from 'node:fs/promises'
 import { createLiveEar, createDownsampler, speechPieces } from './discord-live.js'
+import { createGeminiCall, createUpsampler } from './discord-sts.js'
 import { wakeGate, wakeWindowMs } from './voice-wake.js'
 
 const ROOM_NAME = '📞 שיחה עם הלפר'
@@ -178,7 +179,8 @@ export function toWav16kMono(pcm) {
 }
 
 // live: null for the recorded way only, or { getToken, keyterms, WebSocketImpl?, cfg? } to listen live (discord-live.js).
-export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000, debugWav = '', live = null }) {
+// sts: null, or { apiKey, instructions?, WebSocketImpl?, cfg? } to talk straight with Gemini Live (discord-sts.js).
+export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transcribe, canHear = () => true, rest, state = {}, save = () => {}, log = () => {}, load = defaultLoad, checkEvery = 30000, debugWav = '', live = null, sts = null }) {
   const guilds = new Map() // id -> { id, name, channels: Map(id -> { name, type }), voice: Map(userId -> channelId) }
   const adapters = new Map()
   let lib = null
@@ -274,6 +276,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     conn.subscribe(player)
     call = { guildId, channelId, conn, player, capturing: false, alone: 0, timer: null }
     if (live && canHear()) startEar(call)
+    if (sts) startSts(call, v)
     state.discordCallGuild = guildId
     save()
     conn.on('stateChange', (_, next) => {
@@ -300,7 +303,9 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       }
     }, checkEvery)
     call.timer.unref?.()
-    if (greet) speak(canHear() ? 'היי, אני כאן. מה תרצה?' : 'היי, אני כאן. אני יכול לדבר, אבל עוד לא מוגדר לי זיהוי דיבור.').catch(() => {})
+    // With Gemini Live, Gemini says hello in its own voice (and the session is ready when he answers).
+    if (greet && stsReady(call)) call.sts.say('השיחה בדיסקורד התחילה עכשיו. תגיד לו שלום קצר בעברית ותשאל מה הוא צריך.')
+    else if (greet) speak(canHear() ? 'היי, אני כאן. מה תרצה?' : 'היי, אני כאן. אני יכול לדבר, אבל עוד לא מוגדר לי זיהוי דיבור.').catch(() => {})
     log(`voice: joined ${channelId}`)
     return call
   }
@@ -310,6 +315,10 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     clearInterval(call.timer)
     clearTimeout(call.grace)
     call.ear?.stop()
+    call.sts?.stop()
+    try {
+      call.stsStream?.destroy?.()
+    } catch {}
     try {
       call.liveStream?.destroy?.()
     } catch {}
@@ -385,19 +394,85 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     } catch {}
   }
 
-  // One stream of his voice for as long as it lasts, fed to the live ear as it arrives.
-  function liveListen(userId) {
+  // ---------- Gemini Live, speech to speech (DISCORD_STS=gemini) ----------
+  // Only while he is alone with the bot: with someone else in the room, Helper answers only when called by name.
+  const stsReady = (here) => Boolean(here?.sts && !here.sts.dead && othersInRoom() === 0)
+
+  function startSts(here, v) {
+    const up = createUpsampler()
+    const endPlayback = (cutOff) => {
+      const st = here.stsStream
+      here.stsStream = null
+      if (!st) return
+      if (cutOff) {
+        try {
+          here.player.stop(true)
+        } catch {}
+        st.destroy()
+      } else st.end()
+    }
+    here.sts = createGeminiCall({
+      apiKey: sts.apiKey,
+      askHelper: (request) => ask(request),
+      instructions: sts.instructions,
+      WebSocketImpl: sts.WebSocketImpl,
+      cfg: sts.cfg,
+      log,
+      onAudio: (pcm) => {
+        if (call !== here) return
+        if (!here.stsStream) {
+          up.reset()
+          here.stsStream = new PassThrough()
+          here.player.play(v.createAudioResource(here.stsStream, { inputType: v.StreamType?.Raw ?? 'raw' }))
+        }
+        here.stsStream.write(up.push(pcm))
+      },
+      onTurnEnd: () => endPlayback(false),
+      onInterrupted: () => endPlayback(true),
+      onHeard: (text) => log(`voice: understood (gemini) "${text.slice(0, 120)}"`),
+      onSaid: (text) => {
+        here.lastReply = text
+        log(`voice: gemini said "${text.slice(0, 120)}"`)
+      },
+      onFatal: (why) => {
+        if (call !== here) return
+        log(`voice: Gemini Live stopped (${why}); back to the usual way`)
+        endPlayback(true)
+        if (here.liveMode === 'sts') {
+          try {
+            here.liveStream?.destroy?.()
+          } catch {}
+          here.liveStream = null
+        }
+      },
+    })
+  }
+
+  // One stream of his voice for as long as it lasts, fed as it arrives to Gemini Live (mode 'sts') or to the live ear.
+  function liveListen(userId, mode = 'ear') {
     const v = lib
     const here = call
     if (here.liveStream) return
     const opus = here.conn.receiver.subscribe(userId, { end: { behavior: v.EndBehaviorType.Manual ?? v.EndBehaviorType.AfterSilence, duration: 60000 } })
     here.liveStream = opus
+    here.liveMode = mode
     const decoder = new v.prism.opus.Decoder({ rate: 48000, channels: 2, frameSize: 960 })
     const down = createDownsampler(TAPS)
     let loud = 0
     let lastAt = 0
     decoder.on('data', (c) => {
-      if (call !== here || !here.ear || here.ear.dead) return
+      if (call !== here) return
+      if (mode === 'sts') {
+        // Someone joined: this stream ends, and his next words go the usual way (Helper only when called).
+        if (!stsReady(here)) {
+          try {
+            opus.destroy?.()
+          } catch {}
+          return
+        }
+        return here.sts.feed(down.push(c))
+      }
+      if (!here.ear || here.ear.dead) return
       here.ear.feed(down.push(c))
       const t = Date.now()
       if (t - lastAt > BURST_GAP_MS) loud = 0
@@ -478,6 +553,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
   function onSpeaking(userId) {
     // Only the owner is ever heard. Other people in the room are not decoded, recorded or transcribed.
     if (!call || userId !== ownerId()) return
+    if (stsReady(call)) return liveListen(userId, 'sts')
     if (call.ear && !call.ear.dead) return liveListen(userId)
     if (call.capturing) return
     const v = lib
@@ -676,7 +752,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     connected: () => Boolean(call),
     guilds: () => [...guilds.values()].map((g) => ({ id: g.id, name: g.name })),
     ownerVoice,
-    status: () => ({ available: !libError, reason: libError, guildId: call?.guildId || '', channelId: call?.channelId || '', listening: Boolean(call) && canHear(), live: Boolean(call?.ear && !call.ear.dead) }),
+    status: () => ({ available: !libError, reason: libError, guildId: call?.guildId || '', channelId: call?.channelId || '', listening: Boolean(call) && canHear(), live: Boolean(call?.ear && !call.ear.dead), gemini: stsReady(call) }),
     _turn: turn,
     _speaking: onSpeaking,
   }
