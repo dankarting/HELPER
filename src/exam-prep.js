@@ -297,6 +297,36 @@ export async function examFollowUpJob(notify, now = new Date()) {
   return text
 }
 
+// The evening before an exam (18:00 to 21:00, outside quiet hours), once: tomorrow's exam, and the quiz ready to go
+// through now. The morning message already says it, but on the morning of an exam there is no time left to practise.
+// Not when the summary and quiz were sent in the last three hours (he just heard about it). EXAM_EVE=off: none.
+export const examEveOn = () => examPrepOn() && String(process.env.EXAM_EVE || '').toLowerCase() !== 'off'
+export function eveText(exams = [], done = {}) {
+  if (!exams.length) return ''
+  const names = exams.map((e) => e.title).join(' ו')
+  const ready = exams.some((e) => done[e.key])
+  return ready
+    ? `מחר ${names}. אם בא לך לתרגל עכשיו, תכתוב "תבחן אותי" ונעבור על השאלות.`
+    : `מחר ${names}. אם תרצה, אכין לך עכשיו סיכום ובוחן קצר.`
+}
+export async function examEveJob(notify, now = new Date()) {
+  if (!examEveOn() || !state.owner) return null
+  const h = now.getHours()
+  if (h < 18 || h >= 21 || inQuietHours(now)) return null
+  const b = box()
+  const today = dayKey(now)
+  if (b.eveDay === today) return null
+  const tomorrow = dayKey(new Date(now.getTime() + DAY))
+  const exams = b.exams.filter((e) => e.date === tomorrow).slice(0, 3)
+  if (!exams.length) return null
+  b.eveDay = today
+  save()
+  if (exams.some((e) => b.done[e.key]?.at && now.getTime() - b.done[e.key].at < 3 * 3600000)) return null
+  const text = eveText(exams, b.done)
+  await notify(text, false, `exam-eve:${tomorrow}`)
+  return text
+}
+
 // The exam he most likely means: by words in the title, else the nearest prepared one.
 export function findPrepared(query = '', now = new Date()) {
   const b = box()

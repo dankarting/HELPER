@@ -211,6 +211,32 @@ ok(/מבחן בתנ"ך/.test(await tool.run({ action: 'list' }, {}, { now })), '
   delete process.env.EXAM_FOLLOWUP
   state.examPrep.askedDay = had
 }
+// The evening before: one line, with the quiz ready to go through now.
+{
+  const e = state.examPrep.exams[0]
+  const eve = (h) => new Date(new Date(`${e.date}T${String(h).padStart(2, '0')}:00`).getTime() - 86400000)
+  const sent = []
+  const notify = async (text, urgent, key) => sent.push({ text, key })
+  delete state.examPrep.eveDay
+  const keepAt = state.examPrep.done[e.key]?.at
+  if (state.examPrep.done[e.key]) state.examPrep.done[e.key].at = eve(10).getTime()
+  ok((await x.examEveJob(notify, eve(15))) === null && !sent.length, 'not before 18:00')
+  const t = await x.examEveJob(notify, eve(19))
+  ok(sent.length === 1 && t.startsWith('מחר ') && t.includes(e.title), `said the evening before: ${t}`)
+  ok(!state.examPrep.done[e.key] || t.includes('תבחן אותי'), 'with the quiz ready, offers it now')
+  ok((await x.examEveJob(notify, eve(20))) === null && sent.length === 1, 'once an evening')
+  ok(x.eveText([{ key: 'a', title: 'מבחן בתנ"ך' }], {}).includes('אכין לך עכשיו'), 'nothing ready: offers to prepare')
+  delete state.examPrep.eveDay
+  if (state.examPrep.done[e.key]) {
+    state.examPrep.done[e.key].at = eve(19).getTime() - 3600000
+    ok((await x.examEveJob(notify, eve(19))) === null && sent.length === 1, 'the summary went out an hour ago: not again')
+  }
+  delete state.examPrep.eveDay
+  process.env.EXAM_EVE = 'off'
+  ok((await x.examEveJob(notify, eve(19))) === null && sent.length === 1, 'EXAM_EVE=off: none')
+  delete process.env.EXAM_EVE
+  if (state.examPrep.done[e.key]) state.examPrep.done[e.key].at = keepAt
+}
 delete state.examPrep
 ok(/עוד לא הכנתי/.test(await tool.run({ action: 'quiz' }, {}, { now })), 'quiz with nothing prepared says so')
 
