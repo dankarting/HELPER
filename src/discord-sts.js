@@ -56,6 +56,9 @@ export function stsInstructions(owner = '') {
     'You know nothing about his life yourself. For anything that needs his memory, his accounts or an action (reminders, messages,',
     'calendar, mail, school, the house, the TV, the computer, current news, weather, prices), call ask_helper with his request in full and',
     'then say what Helper answered. Never invent such facts. If Helper asks a question back, ask him.',
+    'Helper can also manage his Discord servers (channels, roles, messages, members) and much more: never say you cannot do something,',
+    'pass it to ask_helper and let Helper answer.',
+    'If you hear your own last sentence again, it is an echo from his speakers: ignore it and do not answer it.',
     'Small talk, jokes and general knowledge you may answer yourself.',
     'While waiting for Helper you may say a very short "רגע, בודק".',
   ].join(' ')
