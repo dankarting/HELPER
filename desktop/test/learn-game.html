@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Picture Rush</title>
+<style>
+  body { margin: 0; font-family: Segoe UI, sans-serif; background: #f4f1ea; color: #222; display: flex; flex-direction: column; align-items: center; }
+  header { width: 100%; display: flex; justify-content: space-between; padding: 14px 24px; box-sizing: border-box; font-size: 20px; }
+  #pic { font-size: 180px; line-height: 1; margin: 30px 0 20px; width: 260px; height: 220px; display: flex; align-items: center; justify-content: center; background: #fff; border-radius: 18px; box-shadow: 0 2px 10px #0002; }
+  p { margin: 6px; color: #666; }
+  input { font-size: 28px; padding: 8px 14px; width: 300px; border: 2px solid #999; border-radius: 10px; }
+  #last { height: 28px; font-size: 20px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<!-- A test game for desktop/src/learn.js: a picture comes up, type what it is in English and press Enter. -->
+<header><span>Score: <b id="score">0</b></span><span>Misses: <b id="miss">0</b></span></header>
+<div id="pic"></div>
+<p>What is this? Type it in English and press Enter.</p>
+<input id="box" autofocus autocomplete="off">
+<div id="last"></div>
+<script>
+  const items = [['🍎','apple'],['🐶','dog'],['🚗','car'],['🌳','tree'],['🐱','cat'],['🍌','banana'],['⚽','ball'],['🏠','house'],
+    ['🐟','fish'],['🌙','moon'],['☀️','sun'],['🍕','pizza'],['🎸','guitar'],['🚲','bicycle'],['🐘','elephant'],['📚','books'],
+    ['✈️','airplane'],['🍓','strawberry'],['⌚','watch'],['🔑','key']]
+  const alt = { ball: ['football','soccer ball','soccer'], bicycle: ['bike'], airplane: ['plane','aeroplane'], books: ['book'], sun: ['sunny'], house: ['home'], watch: ['wristwatch'] }
+  let cur = -1, score = 0, miss = 0
+  const $ = (id) => document.getElementById(id)
+  function next() { let n; do { n = Math.floor(Math.random() * items.length) } while (n === cur); cur = n; $('pic').textContent = items[n][0] }
+  $('box').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return
+    const said = $('box').value.trim().toLowerCase().replace(/^(a|an|the) /, '')
+    const want = items[cur][1]
+    const good = said === want || said === want + 's' || (alt[want] || []).includes(said)
+    if (good) { score++; $('last').textContent = '✓ ' + want; next() } else { miss++; $('last').textContent = '✗ ' + said }
+    $('score').textContent = score; $('miss').textContent = miss
+    document.title = `Picture Rush`
+    $('box').value = ''
+  })
+  next()
+</script>
+</body>
+</html>
