@@ -15,6 +15,10 @@ const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generati
 const TICK_MS = 100
 const SILENCE_100MS = Buffer.alloc(3200) // 100 ms of 16 kHz mono 16-bit silence
 const MAX_CHUNK = 32000
+const SETUP_WAIT_MS = 10000
+
+// The text of a WebSocket frame: a string as it is, binary (ArrayBuffer, Buffer, a typed array) as UTF-8.
+export const frameText = (data) => (typeof data === 'string' ? data : data instanceof ArrayBuffer ? Buffer.from(new Uint8Array(data)).toString() : ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString() : '')
 
 export const stsOn = () => /^gemini$/i.test(String(process.env.DISCORD_STS || '').trim())
 
@@ -170,17 +174,42 @@ export function createGeminiCall({ apiKey, askHelper, instructions = stsInstruct
         log(`sts setup: ${e.message}`)
       }
     }
+    // Gemini sends its JSON in binary frames. Node's WebSocket hands those over as a Blob, which
+    // Buffer.from() cannot read: every message, setupComplete included, was dropped, so the session never
+    // started and the call stayed silent. Frames now come as an ArrayBuffer, and a Blob is still read (in order).
+    try {
+      sock.binaryType = 'arraybuffer'
+    } catch {}
+    let order = Promise.resolve()
     sock.onmessage = (ev) => {
+      if (ws !== sock) return
+      if (ev?.data && typeof ev.data !== 'string' && typeof ev.data.text === 'function' && !(ev.data instanceof ArrayBuffer) && !ArrayBuffer.isView(ev.data)) {
+        order = order.then(() => ev.data.text()).then((t) => ws === sock && onFrame(t)).catch(() => {})
+        return
+      }
+      onFrame(frameText(ev?.data))
+    }
+    // Gemini answers the setup within seconds. Without that answer the call is not left silent: it goes the usual way.
+    const setupTimer = setTimeout(() => {
+      if (ws !== sock || started || dead) return
+      dead = true
+      log('sts: Gemini did not answer the setup in time')
+      close()
+      onFatal('no setup answer')
+    }, SETUP_WAIT_MS)
+    setupTimer.unref?.()
+    const onFrame = (text) => {
       if (ws !== sock) return
       let m
       try {
-        m = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString())
+        m = JSON.parse(text)
       } catch {
         return
       }
       if (m.setupComplete) {
         started = true
         open = true
+        clearTimeout(setupTimer)
         return tick()
       }
       if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) handle = m.sessionResumptionUpdate.newHandle

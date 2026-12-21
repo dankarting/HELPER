@@ -685,6 +685,68 @@ class FakeSocket {
   ok(gs.closed, 'the Gemini session is closed on hangup')
 }
 
+// ---------- 6c. Gemini sends binary frames: a Blob or an ArrayBuffer is read like text ----------
+{
+  const { createGeminiCall, frameText } = await import('./discord-sts.js')
+  const { createLiveEar } = await import('./discord-live.js')
+  ok(frameText('{"a":1}') === '{"a":1}' && frameText(new TextEncoder().encode('{"b":2}').buffer) === '{"b":2}' && frameText(Buffer.from('{"c":3}')) === '{"c":3}', 'frame text from a string, an ArrayBuffer and a Buffer')
+  // Node's WebSocket gives binary frames as a Blob unless binaryType is set; Gemini sends its JSON that way.
+  class BinarySocket extends FakeSocket {
+    msg(m) {
+      const bytes = new TextEncoder().encode(JSON.stringify(m))
+      this.onmessage?.({ data: this.binaryType === 'arraybuffer' ? bytes.buffer : new Blob([bytes]) })
+    }
+  }
+  for (const asBlob of [false, true]) {
+    sockets.length = 0
+    const audio = []
+    const fatal = []
+    const g = createGeminiCall({ apiKey: 'k', askHelper: async () => 'x', onAudio: (b) => audio.push(b), onFatal: (w) => fatal.push(w), WebSocketImpl: BinarySocket, tickMs: 10 })
+    g.say('שלום')
+    await until(() => sockets.length === 1)
+    const s = sockets[0]
+    ok(s.binaryType === 'arraybuffer', 'binary frames are asked for as an ArrayBuffer')
+    if (asBlob) s.binaryType = 'blob'
+    s.onopen()
+    s.msg({ setupComplete: {} })
+    ok(await until(() => s.sent.some((m) => m.realtimeInput?.text === 'שלום')), `${asBlob ? 'a Blob' : 'an ArrayBuffer'}: the setup answer is read and the greeting goes out`)
+    s.msg({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(480).toString('base64') } }] } } })
+    ok(await until(() => audio.length === 1), `${asBlob ? 'a Blob' : 'an ArrayBuffer'}: Gemini's voice is played`)
+    eq(fatal, [], 'nothing failed')
+    g.stop()
+  }
+  // No answer to the setup: the call is not left silent, it goes the usual way.
+  {
+    const { stsConfig } = await import('./discord-sts.js')
+    sockets.length = 0
+    const fatal = []
+    const realSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = (fn, ms, ...a) => realSetTimeout(fn, ms >= 10000 ? 20 : ms, ...a)
+    const g = createGeminiCall({ apiKey: 'k', askHelper: async () => 'x', onFatal: (w) => fatal.push(w), WebSocketImpl: FakeSocket, cfg: stsConfig(), tickMs: 10 })
+    g.say('שלום')
+    await until(() => sockets.length === 1)
+    sockets[0].onopen()
+    globalThis.setTimeout = realSetTimeout
+    ok(await until(() => fatal.length === 1) && g.dead, 'no setup answer: Gemini is given up for this call')
+  }
+  // The Gemini live ear (DISCORD_LIVE_PROVIDER=gemini) reads binary frames too.
+  {
+    process.env.DISCORD_LIVE_PROVIDER = 'gemini'
+    sockets.length = 0
+    const commits = []
+    const ear = createLiveEar({ getToken: async () => 'k', onCommit: (t) => commits.push(t), WebSocketImpl: BinarySocket, tickMs: 10 })
+    ear.feed(Buffer.alloc(640, 1))
+    await until(() => sockets.length === 1)
+    const s = sockets[0]
+    s.onopen?.()
+    s.msg({ setupComplete: {} })
+    s.msg({ serverContent: { inputTranscription: { text: 'מה השעה' } } })
+    ok(await until(() => commits.includes('מה השעה')), 'the Gemini ear hears through binary frames')
+    ear.stop?.()
+    delete process.env.DISCORD_LIVE_PROVIDER
+  }
+}
+
 // ---------- 7. without DISCORD_LIVE the call is exactly as before ----------
 {
   const log = { subs: [] }

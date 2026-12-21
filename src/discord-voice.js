@@ -304,7 +304,10 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     }, checkEvery)
     call.timer.unref?.()
     // With Gemini Live, Gemini says hello in its own voice (and the session is ready when he answers).
-    if (greet && stsReady(call)) call.sts.say('השיחה בדיסקורד התחילה עכשיו. תגיד לו שלום קצר בעברית ותשאל מה הוא צריך.')
+    if (greet && stsReady(call)) {
+      call.stsGreet = true
+      call.sts.say('השיחה בדיסקורד התחילה עכשיו. תגיד לו שלום קצר בעברית ותשאל מה הוא צריך.')
+    }
     else if (greet) speak(canHear() ? 'היי, אני כאן. מה תרצה?' : 'היי, אני כאן. אני יכול לדבר, אבל עוד לא מוגדר לי זיהוי דיבור.').catch(() => {})
     log(`voice: joined ${channelId}`)
     return call
@@ -420,6 +423,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       log,
       onAudio: (pcm) => {
         if (call !== here) return
+        here.stsSpoke = true
         if (!here.stsStream) {
           up.reset()
           here.stsStream = new PassThrough()
@@ -438,6 +442,11 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
         if (call !== here) return
         log(`voice: Gemini Live stopped (${why}); back to the usual way`)
         endPlayback(true)
+        // Gemini was to say hello and never spoke: the usual greeting, so the call does not start in silence.
+        if (here.stsGreet && !here.stsSpoke) {
+          here.stsGreet = false
+          speak(canHear() ? 'היי, אני כאן. מה תרצה?' : 'היי, אני כאן. אני יכול לדבר, אבל עוד לא מוגדר לי זיהוי דיבור.').catch(() => {})
+        }
         if (here.liveMode === 'sts') {
           try {
             here.liveStream?.destroy?.()

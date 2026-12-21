@@ -15,6 +15,8 @@
 // Privacy: like the older way, only the owner's audio is ever sent. The stream is opened when he starts talking and
 // closed after DISCORD_LIVE_IDLE_S seconds of quiet (10 by default), so silence is not streamed (or billed) all call.
 
+import { frameText } from './discord-sts.js'
+
 const ELEVEN_WS = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime'
 const ELEVEN_TOKEN = 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe'
 // Gemini live transcription (DISCORD_LIVE_PROVIDER=gemini): the Live API's dedicated speech-to-text model.
@@ -269,11 +271,24 @@ export function createLiveEar({ getToken, keyterms = () => [], previousText = ()
       open = true
       tick()
     }
+    // Gemini sends binary frames, which Node's WebSocket gives as a Blob that Buffer.from() cannot read (every
+    // message was dropped). Binary now comes as an ArrayBuffer; a Blob is still read, in order (src/discord-sts.js).
+    try {
+      sock.binaryType = 'arraybuffer'
+    } catch {}
+    let order = Promise.resolve()
     sock.onmessage = (ev) => {
       if (ws !== sock) return
+      if (ev?.data && typeof ev.data !== 'string' && typeof ev.data.text === 'function' && !(ev.data instanceof ArrayBuffer) && !ArrayBuffer.isView(ev.data)) {
+        order = order.then(() => ev.data.text()).then((t) => ws === sock && onFrame(t)).catch(() => {})
+        return
+      }
+      onFrame(frameText(ev?.data))
+    }
+    const onFrame = (text) => {
       let m
       try {
-        m = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString())
+        m = JSON.parse(text)
       } catch {
         return
       }
