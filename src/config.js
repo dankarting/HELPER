@@ -475,6 +475,11 @@ const build = () => ({
     // Empty: 180s for the vision loop, 8 minutes for the older tree loop. A set value applies to both.
     agentTimeoutSec: env('PHONE_AGENT_TIMEOUT_SEC'),
   },
+  // DISCORD_WAKE=off: in a Discord call Helper answers every sentence of his, also with other people in the room. On,
+  // with someone else there it answers only a sentence that calls it ("הלפר", "היי הלפר", "בוט", "היי בוט"), and for
+  // DISCORD_WAKE_WINDOW seconds (default 20) after its answer a follow-up needs no name (src/voice-wake.js).
+  discordWake: env('DISCORD_WAKE', 'on').toLowerCase() !== 'off',
+  discordWakeWindow: ((v) => (Number(v) >= 0 && Number(v) <= 300 ? Number(v) : 20))(env('DISCORD_WAKE_WINDOW', '20')),
   // Discord, built in (src/discord.js): the bot's token, and optionally the owner's Discord user id.
   discord: { token: env('DISCORD_TOKEN'), ownerId: env('DISCORD_OWNER_ID') },
   // Home PC bridge (src/pc-bridge.js). The cloud listens; the Windows PC dials out. Empty secret = computer tools stay local-only.

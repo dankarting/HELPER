@@ -9,6 +9,7 @@
 import { Readable, Transform } from 'node:stream'
 import { writeFile } from 'node:fs/promises'
 import { createLiveEar, createDownsampler, speechPieces } from './discord-live.js'
+import { wakeGate, wakeWindowMs } from './voice-wake.js'
 
 const ROOM_NAME = '📞 שיחה עם הלפר'
 const MAX_UTTERANCE_S = 30
@@ -222,6 +223,8 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       else g.voice.delete(d.user_id)
     }
     if (d.user_id === botId()) adapters.get(d.guild_id)?.onVoiceStateUpdate(d)
+    // Someone else joined the call room: what he says next is for them, so the follow-up window closes.
+    if (call && d.guild_id === call.guildId && d.channel_id === call.channelId && d.user_id !== ownerId() && d.user_id !== botId()) call.wakeUntil = 0
     // The owner moved to another room in the same server: the call follows him.
     if (call && d.user_id === ownerId() && d.guild_id === call.guildId && d.channel_id && d.channel_id !== call.channelId) {
       join(d.guild_id, d.channel_id, { greet: false }).catch((e) => log(`voice follow: ${e.message}`))
@@ -439,14 +442,36 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     opus.pipe(filter).pipe(decoder)
   }
 
+  // People in the call room besides him and the bot: with any, a sentence must call Helper by name (src/voice-wake.js).
+  function othersInRoom() {
+    if (!call) return 0
+    const g = guilds.get(call.guildId)
+    let n = 0
+    for (const [uid, ch] of g?.voice || []) if (ch === call.channelId && uid !== botId() && uid !== ownerId()) n++
+    return n
+  }
+  // The sentence after the wake check: null when it was not for Helper, '' when he only called it.
+  function forHelper(here, text) {
+    const gate = wakeGate(text, { others: othersInRoom(), until: here.wakeUntil || 0 })
+    if (!gate.answer) {
+      log('voice: someone else is in the room and Helper was not called by name; staying quiet')
+      return null
+    }
+    return gate.text
+  }
+  const LISTENING = 'כן, אני מקשיב.'
+
   async function liveTurn(here, text, seq) {
     if (call !== here) return
-    const reply = await ask(text)
+    const said = forHelper(here, text)
+    if (said === null) return
+    const reply = said ? await ask(said) : LISTENING
     // He said more while Helper was thinking: that newer turn gets the answer; this one is not read out over him.
     if (call !== here || seq !== here.turnSeq || here.pending) return log('voice: a newer turn came in; skipping the older answer aloud')
     if (reply) {
       here.lastReply = String(reply)
       await speak(reply)
+      if (call === here) here.wakeUntil = Date.now() + wakeWindowMs()
     }
   }
 
@@ -550,8 +575,14 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     }
     log(`voice: understood "${text.slice(0, 120)}"`)
     if (!isRealSpeech(text)) return
-    const reply = await ask(text)
-    if (reply && call) await speak(reply)
+    const here = call
+    const said = forHelper(here, text)
+    if (said === null) return
+    const reply = said ? await ask(said) : LISTENING
+    if (reply && call) {
+      await speak(reply)
+      if (call === here) here.wakeUntil = Date.now() + wakeWindowMs()
+    }
   }
 
   async function speak(text) {

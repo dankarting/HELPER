@@ -591,6 +591,47 @@ for (const [key, raw] of Object.entries(BLUEPRINTS)) {
   eq(heard.length, before + 2, 'the next sentence is heard')
   await wait(20)
   ok(!isRealSpeech('(רעש)') && !isRealSpeech('♪ ♪') && !isRealSpeech('...') && isRealSpeech('תדליק אור'), 'real speech vs sound labels')
+  // A friend joins the room: only a sentence that calls Helper is answered ("היי הלפר", "היי בוט"), then a short
+  // window for a follow-up, and alone again every sentence is for Helper (DISCORD_WAKE, src/voice-wake.js).
+  {
+    const { config } = await import('./config.js')
+    const say = async (words) => {
+      sttSays = words
+      const n = heard.length
+      log.conn.receiver.speaking.emit('start', OWNER)
+      await talk(frames(50, 0.2))
+      for (let i = 0; i < 30 && heard.length === n; i++) await wait(5)
+      await wait(10)
+    }
+    config.discordWakeWindow = 0
+    v.onVoiceStateUpdate({ guild_id: G, user_id: '99', channel_id: 'vc1' })
+    const n0 = heard.length
+    await say('מה אתה עושה מחר')
+    eq(heard.length, n0, 'with a friend in the room, talk not addressed to Helper is not answered')
+    await say('היי הלפר מה השעה')
+    eq(heard.at(-1), 'מה השעה', 'called by name: answered, without the name')
+    const spokenBefore = spoken.length
+    sttSays = 'היי בוט'
+    log.conn.receiver.speaking.emit('start', OWNER)
+    await talk(frames(50, 0.2))
+    for (let i = 0; i < 30 && spoken.length === spokenBefore; i++) await wait(5)
+    ok(spoken.slice(spokenBefore).some((t) => /אני מקשיב/.test(t)) && heard.at(-1) === 'מה השעה', 'only the name: says it is listening, asks nothing')
+    config.discordWakeWindow = 20
+    await say('היי בוט תדליק אור')
+    eq(heard.at(-1), 'תדליק אור', '"היי בוט" works too')
+    await say('ומחר בבוקר')
+    eq(heard.at(-1), 'ומחר בבוקר', 'a follow-up right after the answer needs no name')
+    config.discordWake = false
+    await say('מה אתה עושה מחר')
+    eq(heard.at(-1), 'מה אתה עושה מחר', 'DISCORD_WAKE=off: every sentence is for Helper')
+    config.discordWake = true
+    config.discordWakeWindow = 0
+    v.onVoiceStateUpdate({ guild_id: G, user_id: '99', channel_id: null })
+    await say('מה מזג האוויר')
+    eq(heard.at(-1), 'מה מזג האוויר', 'alone again: every sentence is for Helper')
+    config.discordWakeWindow = 20
+    sttSays = 'מה השעה'
+  }
   // The owner moves rooms: the call follows.
   v.onVoiceStateUpdate({ guild_id: G, user_id: OWNER, channel_id: 'vc2' })
   await wait(5)
