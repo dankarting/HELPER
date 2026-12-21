@@ -329,6 +329,16 @@ export function comingUp(now = Date.now(), days = 7) {
   return out.sort((a, b) => a.inDays - b.inDays)
 }
 
+// For the week-ahead message (src/study.js): birthdays and anniversaries of people he told Helper about, from `from`
+// up to `to` (Dates). [{ name, role, kind, date }], soonest first.
+export function occasionsBetween(from, to, now = Date.now()) {
+  if (!on()) return []
+  const days = Math.ceil((to - new Date(now).setHours(0, 0, 0, 0)) / 864e5)
+  return comingUp(now, Math.max(0, days))
+    .filter(({ date }) => date >= from && date < to)
+    .map(({ e, date, what }) => ({ name: e.name, role: e.role || '', kind: kindOf(what), date }))
+}
+
 // For the morning message: a birthday or anniversary today or tomorrow, one sentence each. BRIEF_OCCASIONS=off: none.
 const kindOf = (what) => (/הולד|יומולדת|נולד|birthday/i.test(what) ? 'יום הולדת' : /נישואין|anniversary/i.test(what) ? 'יום נישואין' : what)
 export function occasionLines(now = Date.now()) {

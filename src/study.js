@@ -3,6 +3,7 @@
 import { state } from './store.js'
 import { googleAccounts, googleEnabled, classroomWork } from './google.js'
 import { listEvents, calendarOn } from './calendar.js'
+import { occasionsBetween } from './entities.js'
 
 const DAY = 86400000
 const pad = (n) => String(n).padStart(2, '0')
@@ -25,7 +26,7 @@ export function weeklyDue(now = new Date(), setting = process.env.WEEKLY_REVIEW_
 
 // work: Classroom items ({ title, course, due: Date|null, submitted, link }), events: ({ start: Date, title }),
 // exams: ({ name, date: 'YYYY-MM-DD' }). Covers Sunday to Saturday after `now`. Returns '' when the week is empty.
-export function weekAheadText({ work = [], events = [], exams = [], now = new Date() }) {
+export function weekAheadText({ work = [], events = [], exams = [], occasions = [], now = new Date() }) {
   const from = new Date(now)
   from.setHours(0, 0, 0, 0)
   from.setDate(from.getDate() + ((7 - from.getDay()) % 7 || 7)) // next Sunday
@@ -39,8 +40,9 @@ export function weekAheadText({ work = [], events = [], exams = [], now = new Da
     .filter((e) => !isNaN(e.at) && e.at >= from && e.at < new Date(to.getTime() + 7 * DAY))
     .sort((a, b) => a.at - b.at)
   const week = events.filter((e) => inWeek(e.start))
+  const special = occasions.filter((o) => inWeek(o.date)).sort((a, b) => a.date - b.date)
 
-  if (!due.length && !soonExams.length && !week.length) return ''
+  if (!due.length && !soonExams.length && !week.length && !special.length) return ''
   const lines = [`*השבוע שמתחיל ב-${shortDate(from)}*`]
   if (soonExams.length) {
     lines.push('', '*מבחנים*')
@@ -63,6 +65,11 @@ export function weekAheadText({ work = [], events = [], exams = [], now = new Da
       lines.push(`• ${dayName(list[0].start)}: ${shown}${list.length > 3 ? ` ועוד ${list.length - 3}` : ''}`)
     }
   }
+  // Birthdays and anniversaries of people he told Helper about, so a gift or a greeting is not a last-minute thing.
+  if (special.length) {
+    lines.push('', '*ימי הולדת ואירועים*')
+    for (const o of special) lines.push(`• ${o.kind} של ${o.name}${o.role ? ` (${o.role})` : ''}, ${dayName(o.date)} ${shortDate(o.date)}`)
+  }
   // The one line that says what matters most this week, in plain words.
   if (soonExams.length) lines.push('', `רוצה שאבנה תוכנית למידה ל${soonExams[0].name}?`)
   else if (open.length >= 2) lines.push('', `${open.length} הגשות פתוחות השבוע. כדאי להתחיל מ${open[0].title}.`)
@@ -75,7 +82,9 @@ export async function weekAhead(now = new Date()) {
     Promise.allSettled(accounts.map((a) => classroomWork(a, 14))).then((r) => r.flatMap((x) => (x.status === 'fulfilled' ? x.value : []))),
     calendarOn() ? listEvents(14).catch(() => []) : [],
   ])
-  return weekAheadText({ work, events, exams: state.toolkit?.study_exams || [], now })
+  // WEEKLY_OCCASIONS=off: no birthdays in the week-ahead message.
+  const occasions = String(process.env.WEEKLY_OCCASIONS || '').toLowerCase() === 'off' ? [] : occasionsBetween(new Date(now.getTime() - 864e5), new Date(now.getTime() + 15 * 864e5), now.getTime())
+  return weekAheadText({ work, events, exams: state.toolkit?.study_exams || [], occasions, now })
 }
 
 // ---- deadline reminders ----

@@ -52,6 +52,22 @@ ok(!week.includes('היום, לא בשבוע'), 'tonight is not next week')
 ok(week.trim().endsWith('רוצה שאבנה תוכנית למידה למבחן בביולוגיה?'), 'ends with one offer')
 ok(!/\*\*|^#|—/m.test(week), 'WhatsApp formatting, no Markdown')
 ok(weekAheadText({ work: [], events: [], exams: [], now: sat }) === '', 'empty week sends nothing')
+// Birthdays of people he told Helper about, in the coming week (WEEKLY_OCCASIONS).
+{
+  const occasions = [
+    { name: 'דנה', role: 'אחותו', kind: 'יום הולדת', date: new Date(2026, 9, 27) },
+    { name: 'יוסי', role: '', kind: 'יום הולדת', date: new Date(2026, 10, 20) },
+  ]
+  const w = weekAheadText({ work: [], events: [], exams: [], occasions, now: sat })
+  ok(/\*ימי הולדת ואירועים\*/.test(w) && /יום הולדת של דנה \(אחותו\), יום שלישי 27\.10/.test(w), `a birthday this week is listed: ${w}`)
+  ok(!w.includes('יוסי'), 'a birthday next month is not')
+  ok(weekAheadText({ work, events, exams, occasions: [], now: sat }) === week, 'no birthdays: the message is as before')
+  const ent = await import('./entities.js')
+  ent.rememberAbout({ name: 'נועה', type: 'person', role: 'חברה', facts: ['יום הולדת 28 באוקטובר'] })
+  ent.rememberAbout({ name: 'רון', type: 'person', facts: ['נולד ב-15.11'] })
+  const found = ent.occasionsBetween(new Date(2026, 9, 25), new Date(2026, 10, 1), sat.getTime())
+  ok(found.length === 1 && found[0].name === 'נועה' && found[0].kind === 'יום הולדת' && found[0].date.getDate() === 28, `from what he told Helper, only this week: ${JSON.stringify(found)}`)
+}
 
 // ── deadline reminders ───────────────────────────────────────────────────────
 const due = [{ id: 'x', title: 'הגשה', course: 'אנגלית', due: new Date(2026, 9, 27, 23, 59), submitted: false }]
