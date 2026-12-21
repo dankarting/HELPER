@@ -165,6 +165,7 @@ export function createGeminiCall({ apiKey, askHelper, instructions = stsInstruct
       return onFatal(e.message)
     }
     ws = sock
+    log('sts: connecting to Gemini Live')
     let started = false
     sock.onopen = () => {
       if (ws !== sock) return
@@ -210,6 +211,7 @@ export function createGeminiCall({ apiKey, askHelper, instructions = stsInstruct
         started = true
         open = true
         clearTimeout(setupTimer)
+        log(`sts: Gemini Live ready${handle ? ' (conversation resumed)' : ''}`)
         return tick()
       }
       if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) handle = m.sessionResumptionUpdate.newHandle
@@ -222,6 +224,7 @@ export function createGeminiCall({ apiKey, askHelper, instructions = stsInstruct
         }
         for (const part of sc.modelTurn?.parts || []) {
           if (part.inlineData?.data && /audio/i.test(part.inlineData.mimeType || 'audio/pcm')) {
+            if (!speaking) log('sts: Gemini is answering aloud')
             speaking = true
             onAudio(Buffer.from(part.inlineData.data, 'base64'))
           }
@@ -243,10 +246,12 @@ export function createGeminiCall({ apiKey, askHelper, instructions = stsInstruct
       }
       for (const id of m.toolCallCancellation?.ids || []) cancelled.add(id)
       if (m.goAway) close()
+      if (m.error) log(`sts: Gemini error: ${String(m.error.message || JSON.stringify(m.error)).slice(0, 160)}`)
     }
     sock.onerror = () => {}
     sock.onclose = (ev) => {
       if (ws !== sock) return
+      log(`sts: Gemini session closed (code ${ev?.code ?? '?'}${ev?.reason ? `, ${String(ev.reason).slice(0, 120)}` : ''})`)
       ws = null
       open = false
       speaking = false

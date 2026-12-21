@@ -607,6 +607,7 @@ class FakeSocket {
     EndBehaviorType: { Manual: 0, AfterSilence: 1 },
     StreamType: { Raw: 'raw' },
     joinVoiceChannel(o) {
+      log.joins = [o]
       o.adapterCreator({ onVoiceServerUpdate() {}, onVoiceStateUpdate() {}, destroy() {} })
       return (log.conn = Object.assign(new EventEmitter(), {
         destroy() {
@@ -672,6 +673,11 @@ class FakeSocket {
   eq(log.stops, 1, 'he talked over it: stops at once')
   gs.msg({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: Buffer.alloc(96).toString('base64') } }] } } })
   eq(log.plays.length, 2, 'the next answer plays again')
+  // A packet that could not be decrypted broke his stream: the bot listens again at once, without a new "speaking".
+  const subsBefore = log.subs.length
+  log.stream.destroy(new Error('Failed to decrypt: DecryptionFailed(UnencryptedWhenPassthroughDisabled)'))
+  ok(await until(() => log.subs.length === subsBefore + 1, 1500), 'listens again after a broken stream')
+  ok(log.joins?.[0]?.decryptionFailureTolerance >= 100, "tolerates a burst of undecryptable packets at call start")
   // Someone joins the room: not Gemini Live any more; his next words go the usual way.
   v.onVoiceStateUpdate({ guild_id: 'g', user_id: '77', channel_id: 'vc' })
   ok(!v.status().gemini, 'not with someone else in the room')

@@ -28,6 +28,10 @@ const END_SILENCE_MS = 1200
 const LIVE_GRACE_MS = 300
 // In live listening, packets further apart than this are separate bursts of sound (for the barge-in count).
 const BURST_GAP_MS = 300
+const DECRYPT_TOLERANCE = 500
+// After his open stream broke (a packet it could not decrypt), listen again this soon, without waiting for Discord to
+// say he started talking again.
+const RESUBSCRIBE_MS = 300
 
 // What speech-to-text writes for a sound that is not words: "[צליל של מקלדת]", "(רעש)", "♪". Not a turn.
 export function isRealSpeech(text) {
@@ -260,7 +264,10 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
   async function join(guildId, channelId, { greet = true } = {}) {
     const v = await library()
     if (call && call.guildId !== guildId) hangup()
-    const conn = v.joinVoiceChannel({ guildId, channelId, adapterCreator: adapterFor(guildId), selfDeaf: false, selfMute: false })
+    // A call often starts with packets that are not end-to-end encrypted yet (his client is still joining DAVE). The
+    // library gives up on the stream after 36 such packets in a row; with a long open stream (live, Gemini) that meant
+    // the bot heard nothing more. A higher tolerance rides out the start; packets it cannot read are still dropped.
+    const conn = v.joinVoiceChannel({ guildId, channelId, adapterCreator: adapterFor(guildId), selfDeaf: false, selfMute: false, decryptionFailureTolerance: DECRYPT_TOLERANCE })
     try {
       await v.entersState(conn, v.VoiceConnectionStatus.Ready, 20000)
     } catch {
@@ -309,7 +316,7 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
       call.sts.say('השיחה בדיסקורד התחילה עכשיו. תגיד לו שלום קצר בעברית ותשאל מה הוא צריך.')
     }
     else if (greet) speak(canHear() ? 'היי, אני כאן. מה תרצה?' : 'היי, אני כאן. אני יכול לדבר, אבל עוד לא מוגדר לי זיהוי דיבור.').catch(() => {})
-    log(`voice: joined ${channelId}`)
+    log(`voice: joined ${channelId} (${stsReady(call) ? 'Gemini Live' : call.ear ? 'live listening' : 'recorded sentences'})`)
     return call
   }
 
@@ -520,6 +527,14 @@ export function createVoice({ sendGateway, botId, ownerId, ask, speakMp3, transc
     opus.once?.('error', (e) => {
       log(`voice receive: ${e.message}`)
       ended()
+      // Listen again at once, so one bad packet does not leave the call deaf until Discord says he speaks again.
+      const t = setTimeout(() => {
+        if (call === here && !here.liveStream && (mode === 'sts' ? stsReady(here) : here.ear && !here.ear.dead)) {
+          log('voice: listening again after a broken stream')
+          liveListen(userId, mode)
+        }
+      }, RESUBSCRIBE_MS)
+      t.unref?.()
     })
     opus.once?.('close', ended)
     opus.once?.('end', ended)
