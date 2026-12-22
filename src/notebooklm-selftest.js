@@ -150,5 +150,21 @@ notice = x.prepNotice(exam, prep, now)
 ok(!prep.notebook && /מקור חדש ← Google Drive/.test(notice), 'failure: manual steps stay')
 ok(/מחברת ב-NotebookLM לא נפתחה: NotebookLM לא מחובר/.test(notice), 'failure: says why')
 
+// Again later, for an exam already prepared: from what was saved, no model call.
+const { tools } = await import('./tools.js')
+const tool = tools.find((t) => t.name === 'exam_prep')
+let got = ''
+const again = await tool.run({ action: 'notebook', title: 'ביולוגיה' }, {}, { now, notebook: async (text) => ((got = text), { link: 'https://notebooklm.google.com/notebook/n2' }) })
+ok(/פתחתי מחברת ב-NotebookLM למבחן בביולוגיה: https:\/\/notebooklm\.google\.com\/notebook\/n2/.test(again), 'retry: opens and says the link')
+ok(/תאים ורקמות/.test(got) && /יחידת החיים/.test(got), 'retry: uses the saved summary and answers')
+ok(/כבר יש מחברת.*n[12]/.test(await tool.run({ action: 'notebook', title: 'ביולוגיה' }, {}, { now, notebook: async () => ({ link: 'x' }) })), 'retry: says when one is already there')
+ok(/לא נפתחה: NotebookLM לא מחובר/.test(await x.retryNotebook('ביולוגיה', now, { again: true, notebook: async () => { throw new n.NotebookError('login', n.LOGIN_TEXT) } })), 'retry: failure says why')
+ok(/תכתוב "תפתח מחברת NotebookLM"/.test(notice), 'failure notice: says how to try again')
+process.env.NOTEBOOK_RETRY = 'off'
+ok(/כבויה/.test(await tool.run({ action: 'notebook' }, {}, { now })), 'NOTEBOOK_RETRY=off')
+ok(!/תפתח מחברת/.test(x.prepNotice(exam, prep, now)), 'NOTEBOOK_RETRY=off: no hint')
+delete process.env.NOTEBOOK_RETRY
+ok(/אין מה לשים/.test(await x.retryNotebook('', new Date(2027, 5, 1))), 'retry: nothing prepared')
+
 console.log(`notebooklm selftest: ${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

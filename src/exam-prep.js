@@ -200,6 +200,35 @@ const shortDate = (day) => {
   return `${d}.${m}`
 }
 
+// The text a NotebookLM notebook gets as its source.
+export const notebookText = (exam, parts) => `${exam.title} (${shortDate(exam.date)})\n\n# סיכום\n${parts.summary || ''}\n\n# בוחן תרגול\n${parts.quiz || ''}\n\n# תשובות\n${parts.answers || ''}`
+
+// A notebook again for an exam already prepared, for when the first try failed (signed out, the page changed) and
+// Naor fixed it. Uses what was saved, so no model call. NOTEBOOK_RETRY=off: the tool won't offer it.
+export const notebookRetryOn = () => String(process.env.NOTEBOOK_RETRY || '').toLowerCase() !== 'off'
+export async function retryNotebook(query = '', now = new Date(), deps = {}) {
+  const today = dayKey(now)
+  const words = plain(query).split(/\s+/).filter((w) => w.length >= 2)
+  // Of the prepared exams that match, the first one still without a notebook is the one he means.
+  const open = Object.entries(box().done)
+    .map(([key, v]) => ({ key, ...v }))
+    .filter((v) => v.date >= today && !v.notebook && (!words.length || words.some((w) => v.title.includes(w))))
+    .sort((a, c) => a.date.localeCompare(c.date))[0]
+  const p = open || findPrepared(query, now)
+  if (!p) return 'עוד לא הכנתי סיכום למבחן קרוב, אז אין מה לשים ב-NotebookLM. אפשר להכין עכשיו.'
+  if (p.notebook && !deps.again) return `כבר יש מחברת ל${p.title}: ${p.notebook}`
+  if (!deps.notebook && !notebookOn()) return 'החיבור ל-NotebookLM כבוי כאן (אין דפדפן Gemini בענן, או NOTEBOOKLM=off). המסמך ב-Drive עדיין אפשרי כמקור.'
+  try {
+    const made = await (deps.notebook || addNotebook)(notebookText({ title: p.title, date: p.date }, p))
+    const b = box()
+    if (b.done[p.key]) b.done[p.key].notebook = made?.link || ''
+    save()
+    return made?.link ? `פתחתי מחברת ב-NotebookLM ל${p.title}: ${made.link}` : 'NotebookLM לא החזיר קישור למחברת.'
+  } catch (e) {
+    return `המחברת ל${p.title} לא נפתחה: ${e.message}`
+  }
+}
+
 // Writes the prep for one exam and saves it as a Google Doc when a Google account can be written to.
 // -> { link, summary, quiz, answers, sources: [titles], general }
 export async function prepareExam(exam, deps = {}) {
@@ -226,7 +255,7 @@ export async function prepareExam(exam, deps = {}) {
   let notebookError = ''
   if (deps.notebook || (notebookOn() && process.env.HELPER_OFFLINE !== '1')) {
     try {
-      const made = await (deps.notebook || addNotebook)(`${exam.title} (${shortDate(exam.date)})\n\n# סיכום\n${parts.summary}\n\n# בוחן תרגול\n${parts.quiz}\n\n# תשובות\n${parts.answers}`)
+      const made = await (deps.notebook || addNotebook)(notebookText(exam, parts))
       notebook = made?.link || ''
     } catch (e) {
       notebookError = e.message
@@ -234,7 +263,7 @@ export async function prepareExam(exam, deps = {}) {
     }
   }
   const b = box()
-  b.done[exam.key] = { at: Date.now(), date: exam.date, title: exam.title, link, notebook, quiz: parts.quiz.slice(0, 6000), answers: parts.answers.slice(0, 6000) }
+  b.done[exam.key] = { at: Date.now(), date: exam.date, title: exam.title, link, notebook, summary: parts.summary.slice(0, 8000), quiz: parts.quiz.slice(0, 6000), answers: parts.answers.slice(0, 6000) }
   save()
   return { link, notebook, notebookError, ...parts, sources: sources.map((s) => s.title), general: !sources.length }
 }
@@ -255,7 +284,7 @@ export function prepNotice(exam, result, now = new Date()) {
   if (result.link) lines.push(`המסמך: ${result.link}`)
   if (result.link && !result.notebook) lines.push('ב-NotebookLM: מקור חדש ← Google Drive ← המסמך הזה, ומשם אפשר גם כרטיסיות וסיכום קולי.')
   if (!result.link && !result.notebook) lines.push('לא הצלחתי לשמור מסמך ב-Drive, אז הסיכום אצלי.')
-  if (result.notebookError && !result.notebook) lines.push(`מחברת ב-NotebookLM לא נפתחה: ${result.notebookError}`)
+  if (result.notebookError && !result.notebook) lines.push(`מחברת ב-NotebookLM לא נפתחה: ${result.notebookError}${notebookRetryOn() ? ' כשזה מסודר, תכתוב "תפתח מחברת NotebookLM" ואנסה שוב.' : ''}`)
   lines.push('רוצה שאבחן אותך כאן? תכתוב "תבחן אותי".')
   return lines.join('\n')
 }
@@ -322,9 +351,16 @@ export function eveText(exams = [], done = {}) {
   if (!exams.length) return ''
   const names = exams.map((e) => e.title).join(' ו')
   const ready = exams.some((e) => done[e.key])
-  return ready
+  const text = ready
     ? `מחר ${names}. אם בא לך לתרגל עכשיו, תכתוב "תבחן אותי" ונעבור על השאלות.`
     : `מחר ${names}. אם תרצה, אכין לך עכשיו סיכום ובוחן קצר.`
+  // The notebook too, when there is one: its audio summary is something to listen to on the way or before sleep.
+  // EXAM_EVE_NOTEBOOK=off: not mentioned.
+  if (String(process.env.EXAM_EVE_NOTEBOOK || '').toLowerCase() === 'off') return text
+  const books = exams.filter((e) => done[e.key]?.notebook)
+  if (!books.length) return text
+  if (books.length === 1) return `${text}\nאפשר גם לשמוע את הסיכום הקולי במחברת ב-NotebookLM: ${done[books[0].key].notebook}`
+  return `${text}\nהמחברות ב-NotebookLM, עם סיכום קולי:\n${books.map((e) => `• ${e.title}: ${done[e.key].notebook}`).join('\n')}`
 }
 export async function examEveJob(notify, now = new Date()) {
   if (!examEveOn() || !state.owner) return null
@@ -392,11 +428,11 @@ export const examPrepTool = {
   name: 'exam_prep',
   enabled: examPrepOn,
   description:
-    'הכנה למבחן: מחפש את החומר ב-Drive וב-Classroom, כותב סיכום ובוחן תרגול של 10 שאלות ושומר אותם כמסמך ב-Drive שלו (אפשר להוסיף אותו כמקור ב-NotebookLM). action=prepare עם title ו-date מכין עכשיו; action=quiz מחזיר את שאלות הבוחן והתשובות כדי לבחון אותו בשיחה, שאלה אחת בכל פעם; action=list מראה את המבחנים הקרובים. מבחנים מ-Webtop ומהיומן מוכנים גם לבד כמה ימים לפני.',
+    'הכנה למבחן: מחפש את החומר ב-Drive וב-Classroom, כותב סיכום ובוחן תרגול של 10 שאלות ושומר אותם כמסמך ב-Drive שלו (אפשר להוסיף אותו כמקור ב-NotebookLM). action=prepare עם title ו-date מכין עכשיו; action=quiz מחזיר את שאלות הבוחן והתשובות כדי לבחון אותו בשיחה, שאלה אחת בכל פעם; action=list מראה את המבחנים הקרובים; action=notebook פותח שוב מחברת NotebookLM למבחן שכבר הוכן (כשהוא מבקש "תפתח מחברת NotebookLM", למשל אחרי שהתחבר). מבחנים מ-Webtop ומהיומן מוכנים גם לבד כמה ימים לפני.',
   parameters: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['prepare', 'quiz', 'list'], description: 'prepare, quiz או list' },
+      action: { type: 'string', enum: ['prepare', 'quiz', 'list', 'notebook'], description: 'prepare, quiz, list או notebook' },
       title: str('שם המבחן, למשל "מבחן בהיסטוריה"'),
       date: str('תאריך המבחן YYYY-MM-DD'),
       topics: str('הנושאים שהוא ציין, אם ציין'),
@@ -410,6 +446,10 @@ export const examPrepTool = {
       const b = box()
       if (!b.exams.length && !Object.keys(b.done).length) return 'אין מבחנים קרובים שאני יודע עליהם.'
       return b.exams.map((e) => `• ${e.title} ${whenText(e.date, now)}${b.done[e.key] ? ` (מוכן${b.done[e.key].link ? `: ${b.done[e.key].link}` : ''}${b.done[e.key].notebook ? `, NotebookLM: ${b.done[e.key].notebook}` : ''})` : ''}`).join('\n')
+    }
+    if (action === 'notebook') {
+      if (!notebookRetryOn()) return 'פתיחה חוזרת של מחברת NotebookLM כבויה (NOTEBOOK_RETRY=off).'
+      return retryNotebook(title, now, deps)
     }
     if (action === 'quiz') {
       const p = findPrepared(title, now)

@@ -226,6 +226,17 @@ ok(/מבחן בתנ"ך/.test(await tool.run({ action: 'list' }, {}, { now })), '
   ok(!state.examPrep.done[e.key] || t.includes('תבחן אותי'), 'with the quiz ready, offers it now')
   ok((await x.examEveJob(notify, eve(20))) === null && sent.length === 1, 'once an evening')
   ok(x.eveText([{ key: 'a', title: 'מבחן בתנ"ך' }], {}).includes('אכין לך עכשיו'), 'nothing ready: offers to prepare')
+{
+  const nb = { a: { notebook: 'https://notebooklm.google.com/notebook/z1' } }
+  const one = x.eveText([{ key: 'a', title: 'מבחן בתנ"ך' }], nb)
+  ok(/תבחן אותי/.test(one) && /הסיכום הקולי במחברת ב-NotebookLM: https:\/\/notebooklm\.google\.com\/notebook\/z1/.test(one), 'eve: notebook link when there is one')
+  ok(!/NotebookLM/.test(x.eveText([{ key: 'a', title: 'מבחן' }], { a: { link: 'd' } })), 'eve: no notebook, no line')
+  const two = x.eveText([{ key: 'a', title: 'מבחן א' }, { key: 'b', title: 'מבחן ב' }], { a: nb.a, b: { notebook: 'https://notebooklm.google.com/notebook/z2' } })
+  ok(/• מבחן א: .*z1/.test(two) && /• מבחן ב: .*z2/.test(two), 'eve: two notebooks listed')
+  process.env.EXAM_EVE_NOTEBOOK = 'off'
+  ok(!/NotebookLM/.test(x.eveText([{ key: 'a', title: 'מבחן' }], nb)), 'EXAM_EVE_NOTEBOOK=off')
+  delete process.env.EXAM_EVE_NOTEBOOK
+}
   delete state.examPrep.eveDay
   if (state.examPrep.done[e.key]) {
     state.examPrep.done[e.key].at = eve(19).getTime() - 3600000
