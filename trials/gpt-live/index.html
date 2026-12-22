@@ -127,6 +127,7 @@ function boardMain() {
     <span class="pill warn">⚠ מה שבכרטיסייה הזו נשלח ל-OpenAI בזמן השיחה. סגור דברים פרטיים ושתף רק את הכרטיסייה הזו.</span>
     <span class="pill" id="status">לא מחובר</span>
     <span class="pill" id="budget"></span>
+    <span id="keyBox" style="display:none"><input id="keyIn" type="password" placeholder="הדבק כאן מפתח OpenAI (sk-…)" style="width:260px;padding:7px;border-radius:8px;border:1px solid #ccd"> <button id="keyBtn">שמור מפתח</button></span>
     <button class="primary" id="start">התחל ניסיון</button>
     <button id="stop" disabled>סיים</button>
   </div>
@@ -200,11 +201,18 @@ function boardMain() {
       const b = await (await fetch('/api/budget')).json();
       S.budgetText = `תקציב: נוצלו $${b.spentUsd.toFixed(2)} מתוך $${b.capUsd.toFixed(2)}` + (b.mock ? ' (מדומה)' : '');
       $('budget').textContent = S.budgetText;
-      if (!b.keySource) setStatus('לא נמצא מפתח OpenAI במחשב');
+      $('keyBox').style.display = b.keySource ? 'none' : '';
+      if (!b.keySource) setStatus('צריך מפתח OpenAI: הדבק אותו בתיבה (נשמר רק בזיכרון של השרת המקומי)');
+      else if (S.status.startsWith('צריך מפתח')) setStatus('מוכן. לחץ "התחל ניסיון"');
       pushState();
     } catch {}
   }
   refreshBudget();
+  $('keyBtn').onclick = async () => {
+    const r = await fetch('/api/key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: $('keyIn').value }) });
+    const b = await r.json(); $('keyIn').value = '';
+    if (!r.ok) setStatus(b.error || 'המפתח לא התקבל'); else refreshBudget();
+  };
   chan.onmessage = ({ data }) => {
     if (data.cmd === 'hello') pushState();
     if (data.cmd === 'next') nextTask();

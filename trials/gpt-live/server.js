@@ -232,6 +232,16 @@ const server = http.createServer(async (req, res) => {
     // Only this page may call the API (blocks other sites in the browser from using the key).
     if (req.headers.origin !== ORIGIN) return send(res, 403, { error: 'origin' });
 
+    if (url.pathname === '/api/key') {
+      // He pastes the key into the local page; it stays in this process's memory only (never written to disk).
+      const b = JSON.parse(await readBody(req, 4096));
+      const k = String(b.key || '').trim();
+      if (!/^sk-[A-Za-z0-9_\-]{20,}$/.test(k)) return send(res, 400, { error: 'זה לא נראה כמו מפתח OpenAI (מתחיל ב-sk-).' });
+      KEY = { key: k, source: 'pasted in page (memory only)' };
+      log({ ev: 'key_set', source: KEY.source, last4: k.slice(-4) });
+      return send(res, 200, { ok: true, keySource: KEY.source });
+    }
+
     if (url.pathname === '/api/session') {
       const body = JSON.parse(await readBody(req));
       if (typeof body.sdp !== 'string' || !body.sdp.includes('m=audio')) return send(res, 400, { error: 'SDP offer with audio required' });

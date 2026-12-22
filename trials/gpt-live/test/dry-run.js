@@ -160,6 +160,10 @@ function start(cmd, args, env = {}) {
   const lines = fs.readFileSync(path.join(work, 'results.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   check('results saved to results.jsonl', lines.some((l) => l.kind === 'summary' && l.results.length === 10));
 
+  const badKey = await fetch('http://localhost:8787/api/key', { method: 'POST', headers: { Origin: 'http://localhost:8787', 'Content-Type': 'application/json' }, body: '{"key":"hello"}' });
+  check('key box rejects a non-key', badKey.status === 400);
+  const evilKey = await fetch('http://localhost:8787/api/key', { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: '{"key":"sk-aaaaaaaaaaaaaaaaaaaaaaaa"}' });
+  check('other websites cannot set the key (403)', evilKey.status === 403);
   // Foreign origin cannot create sessions with his key.
   const forb = await fetch('http://localhost:8787/api/session', { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: '{"sdp":"m=audio"}' });
   check('other websites are refused (403)', forb.status === 403);
