@@ -8,6 +8,23 @@ import { planStudy, planText, localStamp, weekAhead } from './study.js'
 import { str, obj, ACCOUNT, one, writable, perAccount } from './tool-helpers.js'
 import { spokenWhen } from './when-text.js'
 
+
+// After adding an event: is it in the calendar, with the title and the start he asked for? A read that fails is
+// "unknown", never "verified". Evidence is the title only, kept short.
+export async function calendarReadBack(email, ev, asked, get = google.calendarGet) {
+  if (!ev?.id) return { state: 'unknown', evidence: 'Google לא החזיר מזהה לאירוע', evidenceKind: 'none' }
+  try {
+    const back = await get(email, ev.id)
+    const startAsked = /^\d{4}-\d{2}-\d{2}$/.test(asked.start) ? asked.start : new Date(asked.start).toISOString()
+    const startBack = back?.start?.date || (back?.start?.dateTime ? new Date(back.start.dateTime).toISOString() : '')
+    const same = back?.status !== 'cancelled' && String(back?.summary || '') === String(asked.title || '') && startBack === startAsked
+    return same
+      ? { state: 'verified', evidence: `האירוע "${String(back.summary).slice(0, 60)}" נקרא בחזרה מהיומן`, evidenceKind: 'read' }
+      : { state: 'failed', evidence: 'האירוע שנקרא בחזרה שונה ממה שביקשת (כותרת, זמן או מבוטל)', evidenceKind: 'read' }
+  } catch {
+    return { state: 'unknown', evidence: 'לא הצלחתי לקרוא את האירוע בחזרה', evidenceKind: 'none' }
+  }
+}
 export const googleTools = [
   {
     name: 'check_mail',
@@ -65,6 +82,7 @@ export const googleTools = [
   },
   {
     name: 'calendar_add',
+    // Not run again on its own: the check reads, it never adds.
     enabled: google.googleEnabled,
     description: 'מוסיף אירוע ליומן Google של המשתמש.',
     parameters: obj(
@@ -72,7 +90,11 @@ export const googleTools = [
       ['title', 'start']
     ),
     async run({ account, ...event }) {
-      return `האירוע נוסף: ${await google.calendarAdd(writable(account), event)}`
+      const email = writable(account)
+      const ev = await google.calendarAddEvent(email, event)
+      const text = `האירוע נוסף: ${ev.htmlLink}`
+      // Read back from Google (src/task-journal.js "verified"): the add answering is not the event being there.
+      return { text, check: await calendarReadBack(email, ev, event) }
     },
   },
   {

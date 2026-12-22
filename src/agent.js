@@ -47,6 +47,8 @@ import { createGuard } from './loop-guard.js'
 import { tasteQuestion, tasteGuardOn, TASTE_NUDGE } from './taste-guard.js'
 import { smartClip, compressModel, compressText, compressLater, shortOf, COMPRESS_AT } from './tool-compress.js'
 import { entityBlock, noteExternalRead } from './entities.js'
+import { budgetScope, createBudget, brakeText } from './task-budget.js'
+import { openTask, endTask, addSpent, toolStep, syncPlan, journalNote, journalSummary, validId } from './task-journal.js'
 
 const MAX_HISTORY = 60
 // In light mode the whole request has to fit a few thousand tokens, so history is folded much sooner.
@@ -595,6 +597,8 @@ export async function runCall(call, tools, ctx) {
     failed = e.message
   }
   const text = typeof result === 'string' ? result : String(result?.text || '')
+  // A tool that read the world back after acting (the PC's state reader) says what it saw: kept for the journal.
+  if (result && typeof result === 'object' && result.check && typeof result.check === 'object') (ctx.checks ??= new Map()).set(call.id, result.check)
   console.log(`[tool] ${call.function.name} -> ${text.slice(0, 120).replace(/\n/g, ' ')}`)
   // Something from outside (a page, a mail, a file) is now in this turn: what remember_about saves from here on is
   // shown to him first (src/entities.js).
@@ -637,12 +641,88 @@ const clipResult = (text, max, query = '') => (config.toolCompress?.mode === 'of
 async function converse(messages, ctx) {
   ctx = ctx ?? {}
   const scaffold = new Set()
+  // One record in the task journal (src/task-journal.js) and one budget (src/task-budget.js) per run. A PC task
+  // that came here through the bridge brings its id, so the server's steps join the PC's and the PC closes it.
+  const given = validId(ctx.taskId)
+  const task = openTask({ id: given || undefined, title: withoutNotes(lastUserText(messages)).slice(0, 120), source: ctx.source || 'chat', by: given?.startsWith('pc-') ? 'pc' : 'server' })
+  ctx.taskId = task?.id || ''
+  // The PC closes its own tasks (it may still have steps to check); every other task ends with this run.
+  const ownTask = Boolean(task) && !given.startsWith('pc-') && !ctx.joinTask
+  // A run inside another run (a team member, a tool that runs the agent) also counts against the outer one.
+  const budget = createBudget(ctx.budgetKind || ctx.source || '', { parent: budgetScope.getStore() })
+  ctx.budget = budget
+  let status = 'failed'
   try {
-    return await work(messages, ctx, scaffold)
+    const reply = await budgetScope.run(budget, () => work(messages, ctx, scaffold))
+    status = ctx.braked || ctx.loopStopped ? 'stopped' : 'done'
+    return reply
   } finally {
     for (let i = messages.length - 1; i >= 0; i--) if (scaffold.has(messages[i])) messages.splice(i, 1)
+    if (task) {
+      addSpent(task.id, { ms: budget.elapsed(), usd: budget.spent.usd, tokens: budget.spent.tokens, calls: budget.spent.calls })
+      if (ownTask) endTask(task.id, { status, reason: ctx.braked ? brakeText(budget, ctx.braked) : '' })
+    }
   }
 }
+
+// Whether a call that needs approval is asked in the background. Only when there is other work to do meanwhile:
+// other calls in this same step (the model sent them together, so they do not depend on each other), or a plan
+// with more steps. A single action on its own just waits, as before: deferring it would only cost a model call.
+// Never in an isolated turn (the remote panel has its own approvals), a phone call, or with APPROVAL_DEFER=off.
+function deferApproval(tool, calls, ctx) {
+  if (String(process.env.APPROVAL_DEFER || 'on').toLowerCase() === 'off') return false
+  if (ctx.isolated || ctx.source === 'live' || !needsApproval(tool)) return false
+  const others = calls.length > 1
+  const planLeft = (ctx.plan?.steps || []).filter((s) => s.status === 'pending' || s.status === 'doing').length > 1
+  return others || planLeft
+}
+
+const WAITING_NOTE = 'הצעד הזה מחכה לאישור של המשתמש (השאלה נשלחה אליו עכשיו). אל תשאל שוב ואל תחכה: תמשיך בצעדים שלא תלויים בו. התוצאה שלו תגיע כאן כשהוא יענה.'
+function deferCall(c, tools, ctx, name) {
+  const entry = { id: c.id, name, flushed: false, msg: null }
+  toolStep(ctx.taskId, { id: stepId(ctx, c), name, action: true, waiting: true })
+  entry.promise = runCall(c, tools, ctx).then(
+    (msg) => {
+      entry.msg = msg
+      journalCall(ctx, c, name, tools.find((t) => t.name === name), msg)
+    },
+    (e) => {
+      entry.msg = { role: 'tool', tool_call_id: c.id, content: `שגיאה: ${e.message}` }
+    }
+  )
+  ctx.deferred.push(entry)
+  return { role: 'tool', tool_call_id: c.id, content: WAITING_NOTE }
+}
+
+// A note Helper adds in the user's place (an approval's result): it is not his message, and nothing that looks for
+// "his last message" may stop at it.
+const INTERNAL = new WeakSet()
+const internal = (m) => (INTERNAL.add(m), m)
+
+// Approvals that came back: each result joins the turn as a note (the tool message was already answered with
+// "waiting"), in the order they were asked.
+function flushDeferred(messages, ctx) {
+  for (const d of ctx.deferred || []) {
+    if (d.flushed || !d.msg) continue
+    d.flushed = true
+    const text = typeof d.msg.content === 'string' ? d.msg.content : d.msg.content?.find?.((p) => p.type === 'text')?.text || ''
+    messages.push(internal({ role: 'user', content: `[עדכון פנימי, לא מהמשתמש: הצעד ${d.name} שחיכה לאישור הסתיים. התוצאה שלו: ${text.slice(0, 3000)}]` }))
+  }
+}
+
+// A finished call as a step in the journal, and a failed one as a spent attempt (src/task-budget.js).
+function journalCall(ctx, c, name, tool, msg) {
+  const text = typeof msg.content === 'string' ? msg.content : msg.content?.find?.((p) => p.type === 'text')?.text || ''
+  const failedAction = /^שגיאה:/.test(text)
+  const check = ctx.checks?.get(c.id)
+  ctx.checks?.delete(c.id)
+  const declined = text.startsWith('המשתמש לא אישר')
+  if (failedAction || check?.state === 'failed') ctx.budget?.fail()
+  if (declined) return
+  toolStep(ctx.taskId, { id: stepId(ctx, c), name, action: Boolean(tool) && !isLookup(tool), failed: failedAction, check })
+}
+// Steps of several writers (team members) in one task do not collide: each has its own prefix.
+const stepId = (ctx, c) => `${ctx.stepPrefix || 's-'}${c.id}`.slice(0, 40)
 
 async function work(messages, ctx, scaffold) {
   ctx.unlocked = new Set()
@@ -680,20 +760,40 @@ async function work(messages, ctx, scaffold) {
   const signal = ctx.signal
   // The limit is read every step: making a plan raises it, and the self-check gets one step of its own.
   const limit = () => (ctx.planTouched ? GOAL_STEPS() : MAX_STEPS()) + (ctx.verified ? 1 : 0) + (ctx.crossChecked ? 2 : 0)
+  // Steps held for his approval while the rest goes on (see deferApproval below).
+  ctx.deferred = []
   for (let step = 0; step < limit(); step++) {
     if (signal?.aborted) throw new Aborted()
+    // An approval that came back since the last step: its result joins the turn now.
+    flushDeferred(messages, ctx)
+    // The brakes (src/task-budget.js): over the time, money, token or failed-attempt limit of this task, it stops
+    // here and the closing answer reports what was done and why it stopped. Not while an approval is still open:
+    // that one finishes (yes or no) first, so nothing is left half asked.
+    const braked = ctx.budget?.over()
+    if (braked) {
+      ctx.braked = braked
+      console.log(`[brakes] task ${ctx.taskId || '-'} stopped: ${braked}`)
+      break
+    }
     // Recomputed every step: tool_search may have opened more tools in the step before.
     const tools = isolated ? ctx.tools || [] : activeTools(ctx.unlocked, ctx.domains)
     const defs = toolDefs(tools)
     shortenOldResults(messages, ctx.query)
     // A scheduled run has nobody waiting on it, so it waits for the main model rather than settle for a weaker one.
-    const agent = isolated ? '' : [planBlock(ctx, config.llm.light, goalHint), jobsLine(config.llm.light), loops, today].filter(Boolean).join('\n\n')
+    const agent = isolated ? '' : [planBlock(ctx, config.llm.light, goalHint), journalNote(ctx.taskId, config.llm.light), jobsLine(config.llm.light), loops, today].filter(Boolean).join('\n\n')
     const system = isolated ? ctx.systemPrompt : systemPrompt(memory, learning, agent, config.routing ? ctx.domains : undefined, outbound)
     const msg = await llm([{ role: 'system', content: spokenReplySystem(system, ctx) }, ...messages], defs, turnModel(ctx), ctx?.patient ? LONG_PATIENCE : undefined, undefined, signal)
     const assistant = { role: 'assistant', content: msg.content ?? '' }
     if (msg.tool_calls?.length) assistant.tool_calls = msg.tool_calls
     messages.push(assistant)
     if (!assistant.tool_calls) {
+      // About to answer while a step still waits for his approval: wait for that answer (the approval has its own
+      // timeout), then one more step with the result in hand, so the answer says what really happened.
+      if (ctx.deferred.some((d) => !d.flushed)) {
+        scaffold.add(assistant)
+        await Promise.allSettled(ctx.deferred.filter((d) => !d.flushed).map((d) => d.promise))
+        continue
+      }
       // His first answer is "which song?" to "put on a song": once, pick and do it instead (src/taste-guard.js).
       // The question and the nudge stay in view for this turn only.
       if (step === 0 && !isolated && !ctx.tasteNudged && tasteGuardOn() && tasteQuestion(said, assistant.content)) {
@@ -747,7 +847,13 @@ async function work(messages, ctx, scaffold) {
       try {
         ctx.onStep?.(name)
       } catch {}
+      const tool = tools.find((t) => t.name === name) || allTools().find((t) => t.name === name)
+      // A step that needs his approval does not freeze the others: it is asked now, and the turn goes on with
+      // steps that do not depend on it. Its result arrives in a later step (flushDeferred).
+      if (tool && deferApproval(tool, calls, ctx)) return deferCall(c, tools, ctx, name)
       const msg = await runCall(c, tools, ctx)
+      journalCall(ctx, c, name, tool, msg)
+      if (name === 'update_plan') syncPlan(ctx.taskId, ctx.plan)
       // Outside sources this turn, for the second-source check (src/cross-check.js).
       if (SOURCE_TOOLS.has(name)) ctx.sources?.push({ name, host: hostOf(args.url) })
       // Stuck (the last lookups added nothing new): the result carries a pause to think, as a person would take.
@@ -782,18 +888,26 @@ async function work(messages, ctx, scaffold) {
 // Out of steps: the turn still ends in an answer. The findings are handed over as plain text in a fresh exchange
 // with no tools, because a model that is mid-way through tool calls will try to make another one if it can.
 async function closingAnswer(messages, ctx = {}, scaffold = new Set()) {
-  const start = messages.findLastIndex((m) => m.role === 'user' && !scaffold.has(m))
+  // A step still waiting for his approval is answered (yes, no or timeout) before the report is written.
+  const open = (ctx.deferred || []).filter((d) => !d.flushed)
+  if (open.length) {
+    await Promise.allSettled(open.map((d) => d.promise))
+    flushDeferred(messages, ctx)
+  }
+  const start = messages.findLastIndex((m) => m.role === 'user' && !scaffold.has(m) && !INTERNAL.has(m))
   const question = typeof messages[start].content === 'string' ? messages[start].content : messages[start].content.find((p) => p.type === 'text')?.text || ''
   const textOf = (c) => (typeof c === 'string' ? c : c?.find?.((p) => p.type === 'text')?.text || '')
   const notes = messages
     .slice(start + 1)
-    .filter((m) => !scaffold.has(m) && (m.role === 'tool' || (m.role === 'assistant' && m.content)))
-    .map((m) => (m.role === 'tool' ? `[tool result] ${textOf(m.content).slice(0, 900)}` : `[your note] ${m.content}`))
+    .filter((m) => !scaffold.has(m) && (m.role === 'tool' || INTERNAL.has(m) || (m.role === 'assistant' && m.content)))
+    .map((m) => (INTERNAL.has(m) ? `[approval result] ${m.content.slice(0, 900)}` : m.role === 'tool' ? `[tool result] ${textOf(m.content).slice(0, 900)}` : `[your note] ${m.content}`))
   const plan = ctx.plan?.steps?.length ? `[your plan, as it stands]\n${planText(ctx.plan)}\nSay which steps are still open.` : ''
-  const findings = [plan, ...notes].filter(Boolean).join('\n\n')
+  const journal = ctx.taskId ? [journalSummary(ctx.taskId) && `[task journal] ${journalSummary(ctx.taskId)}`, journalNote(ctx.taskId, true)].filter(Boolean).join('\n') : ''
+  const findings = [plan, journal, ...notes].filter(Boolean).join('\n\n')
   // Out of steps with a plan still open: the rest goes on as a long mission (src/carry-on.js), and the plan here is
   // handed over to it, so "תמשיך" does not start the same work twice.
-  const carried = shouldCarryOn(ctx) ? carryOn(ctx, withoutNotes(question), findings) : null
+  // Stopped by a brake: it stops. Going on as a long mission would be the same spending under another name.
+  const carried = !ctx.braked && shouldCarryOn(ctx) ? carryOn(ctx, withoutNotes(question), findings) : null
   if (carried) {
     ctx.plan = null
     ctx.carriedOn = carried.id
@@ -802,7 +916,7 @@ async function closingAnswer(messages, ctx = {}, scaffold = new Set()) {
   const msg = await llm(
     [
       { role: 'system', content: spokenReplySystem(ctx.isolated ? ctx.systemPrompt : systemPrompt(undefined, '', '', config.routing ? ctx.domains : undefined, ctx.source === 'task' || ctx.source === 'job'), ctx) },
-      { role: 'user', content: `${question}\n\n---\n${ctx.loopStopped ? 'You kept looking but the last checks added nothing new, so the looking stops here. Answer the user now from what you found, with links where you have them, and say plainly what is still missing. If what is missing is something only he knows, end with ONE short question about it.' : 'You already looked into this and are out of tool calls. Below is everything you found. Answer the user now from it, with links where you have them, and say plainly what you could not check.'}${carried ? ` ${CARRY_ON_NOTE[config.llm.light ? 'en' : 'he']}` : ''} Do not call tools.\n\n${findings}` },
+      { role: 'user', content: `${question}\n\n---\n${ctx.braked ? `${brakeText(ctx.budget, ctx.braked, true)} Answer the user now from what you found: start with one plain line that you stopped and why (in Hebrew: "${brakeText(ctx.budget, ctx.braked)}"), then what was done, what was checked and what was not, and what is left. Offer to go on only if he wants to.` : ctx.loopStopped ? 'You kept looking but the last checks added nothing new, so the looking stops here. Answer the user now from what you found, with links where you have them, and say plainly what is still missing. If what is missing is something only he knows, end with ONE short question about it.' : 'You already looked into this and are out of tool calls. Below is everything you found. Answer the user now from it, with links where you have them, and say plainly what you could not check.'}${carried ? ` ${CARRY_ON_NOTE[config.llm.light ? 'en' : 'he']}` : ''} Do not call tools.\n\n${findings}` },
     ],
     null,
     turnModel(ctx),
@@ -937,6 +1051,23 @@ export async function runBackground(title, instruction, ctx) {
 // A long mission that finished (src/missions.js): its answer joins the conversation like a background task's.
 export function noteMission(title, reply) {
   addOwnTurn({ kind: 'job', failed: false, title: label(title) }, `[משימה ארוכה הסתיימה: ${label(title)}]`, reply)
+}
+
+// His voice (PD on the PC, a call, Discord voice) goes before everything else. When a chat message, a scheduled
+// check or another turn is still running, a spoken request does not wait behind it: it runs at once, on a copy of
+// the recent conversation (text only), and the exchange joins the history the moment the running turn ends, the
+// same way a finished background task does. The turn that was running is not cut: its work goes on and its answer
+// still arrives. PRIORITY_VOICE=off puts voice back in the common queue.
+export const voiceFirst = () => String(process.env.PRIORITY_VOICE || 'on').toLowerCase() !== 'off'
+const SIDE_CONTEXT = 12
+export async function runSideTurn(text, ctx = {}) {
+  const textOnly = state.history.filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && !m.tool_calls && m.content.trim())
+  const recent = textOnly.slice(-SIDE_CONTEXT)
+  while (recent.length && recent[0].role !== 'user') recent.shift()
+  const messages = [...recent.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content: text }]
+  const reply = (await converse(messages, ctx)).trim()
+  addOwnTurn({ kind: 'job', failed: false, title: label('בקשה קולית') }, text, reply)
+  return reply
 }
 
 export async function runAgent(prompt, ctx) {

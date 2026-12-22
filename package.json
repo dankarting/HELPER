@@ -54,6 +54,7 @@
     "check:doctor": "node src/doctor-selftest.js",
     "check:agent": "node src/agent-selftest.js",
     "check:agno": "node src/agno-ideas-selftest.js",
+    "check:trust": "node src/task-trust-selftest.js",
     "check:smart": "node src/smart-selftest.js",
     "check:model": "node src/model-select-selftest.js",
     "check:crew": "node src/crew-selftest.js",

@@ -6,7 +6,7 @@ import { config, DATA_DIR } from './config.js'
 import { lockHeldByOther } from './instance-lock.js'
 import { state, save } from './store.js'
 import { startWhatsApp } from './whatsapp.js'
-import { runTurn, runTask, runBackground, runIsolated, resetHistory, compact, setSettingsUrl, backgroundDone, recoverConversation, recoveryNotice, noteMission } from './agent.js'
+import { runTurn, runTask, runBackground, runIsolated, runSideTurn, voiceFirst, resetHistory, compact, setSettingsUrl, backgroundDone, recoverConversation, recoveryNotice, noteMission } from './agent.js'
 import { setMissionHooks } from './missions.js'
 import { startJob, stopJobs, jobsText, listJobs, interruptedJobs } from './jobs.js'
 import { resumeCut, resumedLine } from './job-resume.js'
@@ -47,7 +47,7 @@ import { spokenAgo } from './when-text.js'
 import { line } from './voice-lines.js'
 import { takeProactiveSlot } from './metrics.js'
 import { parseBriefCommand, runBriefCommand } from './brief-command.js'
-import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand } from './notice-learning.js'
+import { kindOf, noticeLevel, noticeSent, noticeEngaged, parseNoticeCommand, runNoticeCommand, demotionNote } from './notice-learning.js'
 import { parsePhoneMessage, handlePhoneCommand, phoneEnabled, phoneStatus } from './phone.js'
 import { doctorReport, parseDoctor } from './doctor.js'
 import { announceRelease } from './release-notes.js'
@@ -185,6 +185,12 @@ let pendingQuestion = ''
 let expiredQuestion = null
 let settingsPage = ''
 let queue = Promise.resolve()
+// How many runs are in the queue or running from it, so a spoken request knows whether it would have to wait.
+let queueLen = 0
+const queued = (fn) => {
+  queueLen++
+  return queue.then(fn).finally(() => queueLen--)
+}
 // The turn that is running for a WhatsApp message ({ ac: AbortController, done: Promise }), so "עצור" can end it.
 let activeTurn = null
 // Bumped by "עצור" and "שיחה חדשה": messages that were already waiting in the queue are dropped, not answered late.
@@ -285,7 +291,7 @@ const wa = await startWhatsApp(async (m) => {
     }
   }
   // A message of his counts toward notices he was sent. This does not touch follow-up pacing (src/proactive.js).
-  noticeEngaged()
+  noticeEngaged(Date.now(), { text, quoted: m.quoted })
   // "תפסיק לשלוח לי חדשות" / "תחזור לשלוח..." / "מה אתה שולח לי": one reply, no model.
   const noticeCmd = parseNoticeCommand(text)
   if (noticeCmd) return wa.send(state.owner.jid, runNoticeCommand(noticeCmd))
@@ -446,7 +452,7 @@ const wa = await startWhatsApp(async (m) => {
   const late = m.lateSeconds > LATE_NOTE
   const lateYes = lateYesNote(text || spoken, Date.now())
   const item = burst.add({ text: lateYes + withReplyContext(text, m), msgId, group: late ? `${epoch}:late` : epoch, photo, media: Boolean(m.hasMedia), quotedMedia: Boolean(m.quotedMedia), getMedia: m.getMedia, joinable: (Boolean(text) || Boolean(m.hasMedia)) && !m.location })
-  queue = queue.then(async () => {
+  queue = queued(async () => {
     if (epoch !== stopEpoch) return burst.drop(item), settle('stopped') // stopped, or a new conversation began, while this was waiting its turn
     const group = await burst.take(item)
     if (!group) return item.revoked ? settle('skipped') : undefined // deleted by him, or answered together with an earlier message
@@ -774,7 +780,7 @@ if (fs.existsSync(DEPLOY_NOTICE)) {
 }
 // Scheduled tasks wait their turn in the same queue as chat messages, so two model runs never interleave.
 const scheduledTask = (instruction, { noAsk = false } = {}) => {
-  const run = queue.then(() => runTask(instruction, { source: 'task', confirm: noAsk ? async () => false : confirm, sendMedia, say, patient: true }))
+  const run = queued(() => runTask(instruction, { source: 'task', confirm: noAsk ? async () => false : confirm, sendMedia, say, patient: true }))
   queue = run.catch(() => {})
   return run
 }
@@ -809,6 +815,9 @@ function notify(text, urgent = false, key, kindName) {
     }
     return Promise.resolve()
   }
+  // The first time a kind goes quieter, the next brief says so and how to undo it.
+  const told = level !== 'interrupt' ? demotionNote(kind) : ''
+  if (told) monitoring.addNote(told)
   // Learned "quieter": same path as quiet hours, it waits for the next brief.
   if (level === 'batch') {
     if (key) {
@@ -822,7 +831,7 @@ function notify(text, urgent = false, key, kindName) {
   // 'interrupt' is the previous rule: urgent always, otherwise quiet hours and the daily budget.
   const already = Boolean(key && state.sentKeys.includes(key))
   if (urgent || (!inQuietHours() && (already || takeProactiveSlot()))) {
-    if (!urgent && !already) noticeSent(kind)
+    if (!urgent && !already) noticeSent(kind, Date.now(), text)
     avatarEvent(urgent ? 'alert' : 'message')
     return outbox.notify(text, urgent, key)
   }
@@ -886,8 +895,15 @@ const BRIDGE_NOTE = {
   voice: (source) => `[שיחה קולית דרך ${source}. התשובה שלך תוקרא בקול: משפט או שניים, בלי עיצוב, בלי אימוג'י, בלי קישורים ובלי רשימות.]`,
   text: (source) => `[הודעה דרך ${source}. עיצוב רגיל של צ'אט, לא של וואטסאפ.]`,
 }
-const bridgeAsk = (text, { voice, source, media }) => {
-  const run = queue.then(async () => {
+// Spoken requests come first (runSideTurn in src/agent.js): PD on the PC, Discord voice. With anything in the queue
+// they run at once on the side instead of waiting behind it.
+const SPOKEN = new Set(['pc', 'discord-voice'])
+const bridgeAsk = (text, { voice, source, media, task }) => {
+  if (voice && SPOKEN.has(source) && voiceFirst() && queueLen > 0 && !media) {
+    console.log(`[priority] ${source} voice runs now, ahead of ${queueLen} in the queue`)
+    return runSideTurn(`${BRIDGE_NOTE.voice(source)}\n${text}`, { source: String(source).slice(0, 30), confirm, sendMedia, say, taskId: task })
+  }
+  const run = queued(async () => {
     // The same "עצור" that ends a WhatsApp turn ends a voice turn from the app, including a phone-agent run.
     const ac = new AbortController()
     let finish
@@ -896,7 +912,7 @@ const bridgeAsk = (text, { voice, source, media }) => {
     try {
       // A file from the bridge (a Discord attachment) is read the same way as one sent in WhatsApp.
       const input = media ? await prepare({ text, media }) : { text }
-      return await runTurn(`${BRIDGE_NOTE[voice ? 'voice' : 'text'](source)}\n${input.text}`, { source: String(source || 'bridge').slice(0, 30), confirm, sendMedia, say, signal: ac.signal }, input.image)
+      return await runTurn(`${BRIDGE_NOTE[voice ? 'voice' : 'text'](source)}\n${input.text}`, { source: String(source || 'bridge').slice(0, 30), confirm, sendMedia, say, signal: ac.signal, taskId: task }, input.image)
     } catch (e) {
       if (e instanceof Aborted || ac.signal.aborted) return 'עצרתי.'
       throw e
@@ -928,7 +944,7 @@ async function liveTurn(text, { signal, handoffAfter = 0 } = {}) {
   try {
     const quick = m.forwarded ? null : await fastCommand(text)
     if (quick) return quick.reply
-    const run = queue.then(() => runTurn(`${LIVE_NOTE}\n${text}`, { source: 'live', confirm, sendMedia, say, signal: ac.signal }))
+    const run = queued(() => runTurn(`${LIVE_NOTE}\n${text}`, { source: 'live', confirm, sendMedia, say, signal: ac.signal }))
     queue = run.catch(() => {}).then(() => compact().catch(() => {}))
     return await withHandoff(run, handoffAfter, {
       onLate: () => {
@@ -949,7 +965,7 @@ async function liveTurn(text, { signal, handoffAfter = 0 } = {}) {
 // panel can answer it.
 let panelBusy = 0
 function panelTurn(text, { actor, scopes, history, onWaiting }) {
-  const run = queue.then(async () => {
+  const run = queued(async () => {
     panelBusy++
     try {
       const ctx = panelContext({ actor, scopes, all: allTools(), confirm, onWaiting, timeZone: process.env.TIMEZONE || 'Asia/Jerusalem' })

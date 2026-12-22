@@ -76,6 +76,7 @@ const TESTS = [
   'src/doctor-selftest.js',
   'src/agent-selftest.js',
   'src/agno-ideas-selftest.js',
+  'src/task-trust-selftest.js',
   'src/smart-selftest.js',
   'src/model-select-selftest.js',
   'src/crew-selftest.js',

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 process.env.HELPER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-notices-'))
-delete process.env.NOTICE_LEARNING
+process.env.NOTICE_LEARNING = 'false'
 const { state } = await import('./store.js')
 const { kindOf, noticeLevel, noticeSent, noticeEngaged, noticeStatus, parseNoticeCommand, runNoticeCommand, learningOn, ENGAGED_WITHIN, DEMOTE_AFTER, DROP_AFTER } = await import('./notice-learning.js')
 let passed = 0

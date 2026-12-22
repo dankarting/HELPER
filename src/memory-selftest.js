@@ -302,7 +302,8 @@ ok(order.join() === '0,1,2', 'parallel results keep the order of the calls')
   globalThis.fetch = async (url, init) => {
     if (!String(url).startsWith('http://fake.invalid')) return realFetch(url, init)
     const body = JSON.parse(init.body)
-    seen.push(body.messages.filter((m) => m.role === 'tool').map((m) => m.content))
+    // Tool results, and the note an approval that was asked on the side brings back (src/agent.js deferCall).
+    seen.push(body.messages.filter((m) => m.role === 'tool' || (m.role === 'user' && String(m.content).startsWith('[עדכון פנימי'))).map((m) => m.content))
     const message = script.shift()
     return { ok: true, headers: { get: () => null }, json: async () => ({ choices: [{ message }] }) }
   }
@@ -322,7 +323,8 @@ ok(order.join() === '0,1,2', 'parallel results keep the order of the calls')
 
   // A call that needs approval splits the batch and does not run when the user says no.
   log.length = 0
-  script = [{ role: 'assistant', content: '', tool_calls: [call('zz_a', '4'), call('zz_write', '5'), call('zz_b', '6')] }, { role: 'assistant', content: 'בסדר' }]
+  // The approval is asked on the side while the lookups run, so the answer comes one step later, with its result.
+  script = [{ role: 'assistant', content: '', tool_calls: [call('zz_a', '4'), call('zz_write', '5'), call('zz_b', '6')] }, { role: 'assistant', content: 'בסדר' }, { role: 'assistant', content: 'בסדר, לא נשלח' }]
   seen.length = 0
   await runTurn('תעשה משהו', ctx)
   ok(!log.includes('zz_write:RAN'), 'a write-risk tool does not run without approval')

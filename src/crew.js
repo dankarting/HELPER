@@ -10,6 +10,8 @@
 // changing his calendar, the computer) is refused to it by a gate; the final answer offers those as next steps,
 // and Helper does them only after his yes, as always. Agents do not send him messages, save memories or start
 // more teams. CREW=off turns all of this off.
+import { openTask, writeStep, endTask, addSpent, newTaskId } from './task-journal.js'
+import { createBudget, budgetScope } from './task-budget.js'
 import { llm, chatModel, LONG_PATIENCE } from './llm.js'
 import { crewOn, crewMaxAgents, crewParallel } from './crew-config.js'
 
@@ -166,7 +168,26 @@ async function makePlan(goal, details, signal) {
 }
 
 // The whole job, run inside a background task. Returns the one answer he gets.
-export async function runCrew({ goal, details = '' }, { signal, setStep, say } = {}) {
+// The whole team is one task in the journal (src/task-journal.js), with one step per member, and one budget
+// (src/task-budget.js, background-task limits) that every member's model calls count against: a team of five does
+// not get five budgets.
+export async function runCrew(args, opts = {}) {
+  const task = openTask({ id: newTaskId('crew'), title: String(args?.goal || '').slice(0, 120), source: 'crew' })
+  const team = createBudget('crew')
+  let status = 'failed'
+  try {
+    const out = await budgetScope.run(team, () => crewWork(args, opts, task?.id || ''))
+    status = team.over() ? 'stopped' : 'done'
+    return out
+  } finally {
+    if (task) {
+      addSpent(task.id, { ms: team.elapsed(), usd: team.spent.usd, tokens: team.spent.tokens, calls: team.spent.calls })
+      endTask(task.id, { status, reason: status === 'stopped' ? `הצוות הגיע לגבול (${team.over()})` : '' })
+    }
+  }
+}
+
+async function crewWork({ goal, details = '' }, { signal, setStep, say } = {}, taskId = '') {
   await loadDeps()
   setStep?.('מתכנן צוות')
   const plan = await makePlan(goal, details, signal)
@@ -179,13 +200,19 @@ export async function runCrew({ goal, details = '' }, { signal, setStep, say } =
     await Promise.all(
       wave.map(async (agent) => {
         const inputs = agent.after.map((n) => `${n}:\n${(reports.get(n)?.text || 'לא הצליח').slice(0, 3000)}`).join('\n\n')
-        const ctx = { source: 'job', patient: true, signal, gate: agentGate, denied: [], confirm: async () => false, sendMedia: async () => {}, setStep: () => {} }
+        // Each member writes its tool steps into the team's task (joinTask: it does not close it), under its name.
+        const ctx = { source: 'job', patient: true, signal, gate: agentGate, denied: [], confirm: async () => false, sendMedia: async () => {}, setStep: () => {}, taskId, joinTask: true, stepPrefix: `${agent.name}:` }
+        const member = `member-${agent.name}`.slice(0, 40)
+        if (taskId) writeStep(taskId, { id: member, text: agent.goal || agent.name, state: 'planned' })
         try {
           const text = await work(AGENT_PROMPT(plan, agent, inputs), ctx)
           reports.set(agent.name, { ok: true, text: text || '(לא כתב דוח)' })
+          // A member's report is its own account: done, not verified.
+          if (taskId) writeStep(taskId, { id: member, state: ctx.braked ? 'unknown' : 'done' })
         } catch (e) {
           if (signal?.aborted) throw e
           reports.set(agent.name, { ok: false, text: `נכשל: ${e.message}` })
+          if (taskId) writeStep(taskId, { id: member, state: 'failed', cause: 'action' })
         }
       })
     )

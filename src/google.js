@@ -281,19 +281,27 @@ export async function calendarChanges(email, sinceIso) {
     .map((e) => ({ uid: e.id, updated: e.updated, start: new Date(e.start.dateTime || `${e.start.date}T00:00`), title: e.summary || '', location: e.location || '', account: email }))
 }
 
-export async function calendarAdd(email, { title, start, end, description }) {
+export async function calendarAdd(email, event) {
+  return (await calendarAddEvent(email, event)).htmlLink
+}
+
+// The event as Google stored it ({ id, htmlLink, summary, start, ... }).
+export async function calendarAddEvent(email, { title, start, end, description }) {
   // A date alone (YYYY-MM-DD) is an all-day event.
   if (/^\d{4}-\d{2}-\d{2}$/.test(start)) {
     const next = new Date(`${start}T12:00:00Z`)
     next.setUTCDate(next.getUTCDate() + 1)
-    const ev = await api(email, EVENTS, { body: { summary: title, description, start: { date: start }, end: { date: next.toISOString().slice(0, 10) } } })
-    return ev.htmlLink
+    return api(email, EVENTS, { body: { summary: title, description, start: { date: start }, end: { date: next.toISOString().slice(0, 10) } } })
   }
   const from = new Date(start)
   if (isNaN(from)) throw new Error('זמן התחלה לא תקין, נדרש YYYY-MM-DDTHH:MM')
   const to = end ? new Date(end) : new Date(from.getTime() + 3600000)
-  const ev = await api(email, EVENTS, { body: { summary: title, description, start: { dateTime: from.toISOString() }, end: { dateTime: to.toISOString() } } })
-  return ev.htmlLink
+  return api(email, EVENTS, { body: { summary: title, description, start: { dateTime: from.toISOString() }, end: { dateTime: to.toISOString() } } })
+}
+
+// Reads one event back from Google, for the check after adding it.
+export async function calendarGet(email, id) {
+  return api(email, `${EVENTS}/${encodeURIComponent(id)}`)
 }
 
 // ---- Tasks ----

@@ -1,6 +1,7 @@
 import { config } from './config.js'
 import { state } from './store.js'
 import { recordUsage } from './metrics.js'
+import { chargeUsage } from './task-budget.js'
 
 const RETRY_DELAYS = [2000, 6000]
 const MAX_WAIT = 70000
@@ -144,6 +145,8 @@ async function request(body, signal) {
   }
   const data = await res.json()
   recordUsage(body.model, data.usage)
+  // The task running now pays for it too (src/task-budget.js): its brakes count money and tokens per task.
+  chargeUsage(body.model, data.usage)
   const msg = data.choices?.[0]?.message
   if (!msg) throw new Error('תשובה ריקה מהמודל')
   health.okAt = Date.now()
@@ -215,6 +218,7 @@ export async function callExplicitModel({
 
   const data = await res.json()
   recordUsage(normalizedModel, data.usage)
+  chargeUsage(normalizedModel, data.usage)
   const msg = data.choices?.[0]?.message
   if (!msg) throw new Error('תשובה ריקה מהמודל')
   msg.usage = data.usage

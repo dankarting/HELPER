@@ -48,6 +48,7 @@ import {
   takeSlot,
   wavFromPcm,
 } from './live-voice.js'
+import { journalOn, findTask, validId, newTaskId, taskView, journalLimits, journalWrite } from './task-journal.js'
 import { attachFaceTrack, faceSnapshot, handleFaceHttp, handleFaceUpgrade, presentSpeech } from './face.js'
 
 const PAGE = path.join(ROOT, 'src', 'ui.html')
@@ -508,6 +509,24 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
         }
         return send(res, 200, { items })
       }
+      // The task journal, shared with the PC (src/task-journal.js). Same token as /bridge/ask. Evidence in it is
+      // never logged here.
+      if (url.pathname === '/bridge/journal' && (req.method === 'POST' || req.method === 'GET')) {
+        const given = (req.headers.authorization || '').replace(/^Bearer /, '')
+        if (!bridgeToken || !same(given, bridgeToken)) return send(res, 403, { error: 'bridge token missing or wrong' })
+        if (!journalOn()) return send(res, 503, { error: 'journal off (JOURNAL=off)' })
+        if (req.method === 'GET') {
+          const t = findTask(validId(url.searchParams.get('task')))
+          return t ? send(res, 200, { ...taskView(t), ...journalLimits(t) }) : send(res, 404, { error: 'no such task' })
+        }
+        try {
+          const body = await readJson(req, 256 * 1024)
+          const out = journalWrite(body)
+          return send(res, out.error ? 400 : 200, out)
+        } catch (e) {
+          return send(res, 400, { error: String(e.message).slice(0, 120) })
+        }
+      }
       if (req.method === 'POST' && url.pathname === '/bridge/ask') {
         const started = Date.now()
         let status = 500
@@ -538,7 +557,10 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
           }
           // A plain "turn on the lights" is carried out at once, with no model and no wait behind a running turn.
           const quick = await fastCommand(text)
-          const reply = quick ? quick.reply : await agent(text, { voice: Boolean(body.voice), source })
+          // One task journal for the PC and the server (src/task-journal.js): a PC task brings its id, so the
+          // server's steps join it; otherwise the server opens one, and the id goes back with the answer.
+          const task = validId(body.task) || newTaskId('srv')
+          const reply = quick ? quick.reply : await agent(text, { voice: Boolean(body.voice), source, task })
           // Speech costs ElevenLabs credits, so a client that only shows text (the app's chat) asks for none: "audio": false.
           let audio = null
           let face = null
@@ -555,7 +577,7 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
           }
           status = 200
           const faceInfo = face && face.mode !== 'off' ? { mode: face.mode, path: '/face', ticket: face.ticket } : undefined
-          return send(res, 200, { reply, audio, heard, ...(faceInfo ? { face: faceInfo } : {}) })
+          return send(res, 200, { reply, audio, heard, task, ...(faceInfo ? { face: faceInfo } : {}) })
         } catch (e) {
           status = e.status || 400
           throw e

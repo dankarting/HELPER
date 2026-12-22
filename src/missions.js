@@ -16,6 +16,7 @@
 import { state, save, newId } from './store.js'
 import { config } from './config.js'
 import { inQuietHours } from './outbox.js'
+import { missionMaxUsd } from './task-budget.js'
 
 export const missionsOn = () => config.missions
 const MAX_ACTIVE = 3
@@ -164,11 +165,15 @@ export async function runRound(m, notify, now = () => Date.now()) {
   current = { id: m.id, ac }
   const timer = setTimeout(() => ac.abort(new Error('timeout')), ROUND_MINUTES * 60000)
   timer.unref?.()
-  const last = m.round + 1 >= config.missionMaxRounds || now() - m.startedAt >= config.missionMaxHours * 3600e3
+  // Money is a limit too (MISSION_MAX_USD, src/task-budget.js): all rounds together, counted from their model calls.
+  const broke = (m.spentUsd || 0) >= missionMaxUsd()
+  const last = broke || m.round + 1 >= config.missionMaxRounds || now() - m.startedAt >= config.missionMaxHours * 3600e3
   const awake = !inQuietHours()
   const night = []
   const ctx = {
     source: 'job',
+    // All rounds of a mission are one task in the journal (src/task-journal.js).
+    taskId: `mission-${m.id}`,
     patient: true,
     signal: ac.signal,
     gate: missionGate,
@@ -185,9 +190,12 @@ export async function runRound(m, notify, now = () => Date.now()) {
     },
   }
   let text = ''
+  const charge = () => (m.spentUsd = Math.round(((m.spentUsd || 0) + (ctx.budget?.spent?.usd || 0)) * 10000) / 10000)
   try {
     text = await work(ROUND_PROMPT(m, { last, awake }), ctx)
+    charge()
   } catch (e) {
+    charge()
     clearTimeout(timer)
     current = null
     m.step = ''
@@ -224,7 +232,7 @@ export async function runRound(m, notify, now = () => Date.now()) {
     save()
     return notify(`🎯 *${m.title}*: ${r.blocked}`, false, `mission:${m.id}:ask:${m.round}`)
   }
-  if (last) return finish(m, r?.result || withoutJson(text) || `הגעתי למגבלה (${config.missionMaxRounds} סבבים או ${config.missionMaxHours} שעות). מה שנמצא:\n${m.notes.slice(-1500)}`, notify, now())
+  if (last) return finish(m, r?.result || withoutJson(text) || `הגעתי למגבלה (${broke ? `עלות של כ-$${(m.spentUsd || 0).toFixed(2)}, הגבול $${missionMaxUsd()}` : `${config.missionMaxRounds} סבבים או ${config.missionMaxHours} שעות`}). מה שנמצא:\n${m.notes.slice(-1500)}`, notify, now())
   m.nextAt = now() + GAP_MS
   save()
 }

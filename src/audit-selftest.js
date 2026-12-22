@@ -132,7 +132,7 @@ ok(tool.run({ q: 'zzz-nothing', days: 3650 }) === 'אין פעולות מתאי�
     { name: 'zz_write', description: 'x', parameters: { type: 'object', properties: {}, required: [] }, risk: 'write', run: () => 'wrote' }
   )
   const before = audit.searchAudit({ limit: 200 }).length
-  script = [{ role: 'assistant', content: '', tool_calls: [call('zz_ok', { password: 'hunter2', what: 'a' }, '1'), call('zz_boom', {}, '2'), call('zz_write', {}, '3')] }, { role: 'assistant', content: 'סיימתי' }]
+  script = [{ role: 'assistant', content: '', tool_calls: [call('zz_ok', { password: 'hunter2', what: 'a' }, '1'), call('zz_boom', {}, '2'), call('zz_write', {}, '3')] }, { role: 'assistant', content: 'סיימתי' }, { role: 'assistant', content: 'סיימתי, בלי הכתיבה' }]
   await runTurn('תעשה שלושה דברים', { source: 'tv', confirm: async () => false })
   const added = audit.searchAudit({ limit: 200 }).slice(0, audit.searchAudit({ limit: 200 }).length - before)
   const by = (n) => audit.searchAudit({ tool: n, limit: 5 })[0]

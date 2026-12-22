@@ -217,7 +217,8 @@ for (const n of ['calendar_find', 'calendar_update', 'calendar_delete', 'calenda
 // ---- existing add still works ----
 {
   const r = await byName.get('calendar_add').run({ title: 'בדיקה', start: '2026-12-05T10:00' })
-  ok(/האירוע נוסף/.test(r), 'calendar_add (unchanged) still adds')
+  ok(/האירוע נוסף/.test(r.text), 'calendar_add still adds')
+  ok(['verified', 'failed', 'unknown'].includes(r.check?.state), 'calendar_add reads the event back (' + r.check?.state + ')')
 }
 
 // ---- through the real agent loop ----
