@@ -502,7 +502,9 @@ export function startScheduler(notify, runTask = async () => '', monitoring = { 
       listenToGmail()
       // costTick's second argument is a Date. The loop passes runTask as that argument, which threw
       // 'now.getFullYear is not a function' and skipped the monthly cost summary.
-      for (const job of JOBS) await job(notify, runTask, monitoring).catch((e) => console.log(`[scheduler] ${e.message}`))
+      // A job may return nothing (missionTick when no mission is due, closeStale): wrapped, so .catch never meets
+      // undefined. Before, that threw out of the loop every tick and skipped every job after it and the monitoring.
+      for (const job of JOBS) await Promise.resolve().then(() => job(notify, runTask, monitoring)).catch((e) => console.log(`[scheduler] ${e.message}`))
       // Retries, deadline escalation and the morning brief of quiet monitoring.
       await monitoring.tick().catch((e) => console.log(`[watch] ${e.message}`))
     } finally {
