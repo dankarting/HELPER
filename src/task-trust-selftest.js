@@ -139,7 +139,7 @@ tools.push({ name: 'zz_break', network: true, description: 'x', parameters: { ty
 tools.push({ name: 'zz_send', risk: 'write', description: 'x', parameters: { type: 'object', properties: {}, required: [] }, run: () => (ran.push('send'), 'נשלח') })
 tools.push({ name: 'zz_click', description: 'x', parameters: { type: 'object', properties: { how: { type: 'string' } }, required: [] }, run: ({ how }) => (ran.push(`click:${how}`), how === 'seen' ? { text: 'clicked', check: { state: 'verified', evidence: 'window title "ZZQ-Title"', evidenceKind: 'window' } } : how === 'blind' ? { text: 'clicked', check: { state: 'verified' } } : 'clicked') })
 const turn = (text, extra = {}) => runTurn(text, { source: 'whatsapp', confirm: async () => true, say: () => {}, ...extra })
-const taskOf = (body) => state.journal.tasks.at(-1)
+const taskOf = () => J.listTasks().at(-1)
 
 // ── 2b. a real turn stops at its money limit and reports ─────────────────────
 {
@@ -291,6 +291,106 @@ const taskOf = (body) => state.journal.tasks.at(-1)
 {
   const crew = await import('./crew.js')
   ok(typeof crew.runCrew === 'function', 'runCrew is there')
+}
+
+// ── 9. the journal is in SQLite and survives a restart ───────────────────────
+{
+  const store = await import('./task-store.js')
+  ok(store.storeKind() === 'sqlite' && fs.existsSync(store.DB_FILE), 'the journal is kept in data/tasks.db')
+  J._test.reset()
+  const t = J.openTask({ title: 'מחקר ארוך', source: 'job' })
+  J.writeStep(t.id, { id: 's1', text: 'web_search', state: 'done' })
+  J.toolStep(t.id, { id: 's2', name: 'send_message', action: true })
+  J.writeStep(t.id, { id: 's3', text: 'לסכם', state: 'planned' })
+  const pc = J.openTask({ id: 'pc-33333333-cccc', by: 'pc' })
+  const mission = J.openTask({ id: 'mission-7' })
+  J._test.reload() // as after a restart: read from the database again
+  ok(J.findTask(t.id)?.steps.length === 3, 'a task and its steps are read back after a restart')
+  const note = J.progressNote(t.id)
+  ok(/אל תחזור על אלה/.test(note) && /send_message/.test(note) && /עוד לא נעשה: לסכם/.test(note), 'what it did, what must not be repeated and what is left')
+  const cut = J.recoverTasks()
+  ok(cut.some((x) => x.id === t.id) && J.findTask(t.id).status === 'unknown', 'a server task cut by the restart is unknown, not running')
+  ok(J.findTask(pc.id).status === 'running' && J.findTask(mission.id).status === 'running', 'PD tasks and missions are left to go on')
+  ok(J.unfinishedTasks({ by: 'pc' }).map((x) => x.id).join() === pc.id, 'PD can ask for its unfinished tasks')
+}
+
+// ── 10. a background task cut by a restart resumes from its journal ──────────
+{
+  const { resumeCut } = await import('./job-resume.js')
+  const { state: st } = await import('./store.js')
+  config.missions = true
+  const t = J.openTask({ id: 'job-1111-2222', title: 'חופשה', source: 'job' })
+  J.toolStep(t.id, { id: 's1', name: 'send_email', action: true })
+  const { resumed } = resumeCut([{ id: 1, title: 'חופשה', startedAt: Date.now() - 60000, resume: 'תכנן חופשה', taskId: t.id }])
+  const m = (st.missions || []).find((x) => x.id === resumed[0]?.resumed)
+  ok(m && /אל תחזור על אלה/.test(m.details) && /send_email/.test(m.details), 'the mission is told what the cut task already did')
+  ok(J.findTask(t.id).status === 'stopped' && /ממשיכה כמשימה ארוכה/.test(J.findTask(t.id).reason), 'the cut task points to the mission that goes on')
+}
+
+// ── 11. model limits: a queue by priority, credit runs out, everything out ───
+{
+  const G = await import('./model-gate.js')
+  G._test.reset()
+  process.env.LLM_MAX_CONCURRENT = '1'
+  const order = []
+  let release
+  const first = G.gated(() => new Promise((r) => (release = r)), { prio: 1 })
+  await new Promise((r) => setTimeout(r, 5))
+  const bg = G.gated(async () => order.push('background'), { prio: 2 })
+  const chat = G.gated(async () => order.push('chat'), { prio: 1 })
+  const voice = G.gated(async () => order.push('voice'), { prio: 0 })
+  release()
+  await Promise.all([first, bg, chat, voice])
+  ok(order.join() === 'voice,chat,background', `the queue: voice, chat, background (${order.join()})`)
+  ok(G.gateStats().active === 0 && G.gateStats().waiting === 0, 'every slot comes back')
+  const ac = new AbortController()
+  let r2
+  const hold = G.gated(() => new Promise((r) => (r2 = r)))
+  await new Promise((r) => setTimeout(r, 5))
+  const gone = G.gated(async () => 'never', { signal: ac.signal }).catch((e) => 'left')
+  ac.abort()
+  ok((await gone) === 'left', 'an aborted call leaves the queue')
+  r2()
+  await hold
+  delete process.env.LLM_MAX_CONCURRENT
+  ok(G.priorityOf('pc') === 0 && G.priorityOf('whatsapp') === 1 && G.priorityOf('job') === 2, 'priority by source')
+
+  // 402 on the main model: the call moves to the fallback model instead of failing the task.
+  const { llm } = await import('./llm.js')
+  config.llm.fallbackModels = ['fake-fallback']
+  const savedFetch = globalThis.fetch
+  const asked = []
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body)
+    asked.push(body.model)
+    if (body.model === 'fake-model') return { ok: false, status: 402, headers: { get: () => null }, text: async () => 'no credit' }
+    return { ok: true, headers: { get: () => null }, json: async () => ({ choices: [{ message: { role: 'assistant', content: `from ${body.model}` } }] }) }
+  }
+  const msg = await llm([{ role: 'user', content: 'x' }], null, 'fake-model', 0)
+  ok(msg.content === 'from fake-fallback' && asked.join() === 'fake-model,fake-fallback', `402: the next model takes it (${asked.join()})`)
+  // Both out: a typed error with when they come back.
+  globalThis.fetch = async () => ({ ok: false, status: 402, headers: { get: () => null }, text: async () => 'no credit' })
+  let err
+  await llm([{ role: 'user', content: 'y' }], null, 'fake-other', 0).catch((e) => (err = e))
+  await llm([{ role: 'user', content: 'y' }], null, 'fake-other', 0).catch((e) => (err = e))
+  ok(err?.exhausted === true && err.resumeAt > Date.now() + 60000, 'every model out: exhausted, with a time to resume')
+  globalThis.fetch = savedFetch
+  config.llm.fallbackModels = []
+}
+
+// ── 12. a mission waits out a model outage instead of failing ────────────────
+{
+  const M = await import('./missions.js')
+  const { state: st } = await import('./store.js')
+  config.missions = true
+  const r = M.startMission({ title: 'בדיקה', goal: 'משהו ארוך' })
+  const m = st.missions.find((x) => x.id === r.mission.id)
+  M._test.reset()
+  M._test.setWork(async () => {
+    throw Object.assign(new Error('all out'), { exhausted: true, resumeAt: Date.now() + 3600000 })
+  })
+  await M.runRound(m, async () => {})
+  ok(m.status === 'running' && !m.fails && m.nextAt > Date.now() + 3000000 && m.round === 0, 'the mission pauses until the models are back, not counted as a failure')
 }
 
 console.log(`task-trust: ${passed} בדיקות עברו, ${failed} נכשלו`)

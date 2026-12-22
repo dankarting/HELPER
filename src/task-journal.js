@@ -14,10 +14,10 @@
 // a late "done" cannot overwrite "verified". Evidence can hold private words (a chat name, a mail subject): it is
 // clipped, masked, kept out of the logs, and given to a model only inside a data block.
 //
-// The journal is Helper's own state (state.journal): writing it changes nothing outside Helper. It keeps the last
+// The journal is Helper's own state (data/tasks.db, src/task-store.js): writing it changes nothing outside Helper. It keeps the last
 // MAX_TASKS tasks, MAX_STEPS steps each. JOURNAL=off stops all writes (reads return nothing).
 import { randomUUID } from 'node:crypto'
-import { state, save } from './store.js'
+import { loadTasks, putTask, pruneTasks, dropTask } from './task-store.js'
 import { redact } from './secret-redact.js'
 import { brakesOn, limitsFor } from './task-budget.js'
 
@@ -32,7 +32,10 @@ export const STALE_MS = 6 * 3600000
 
 export const journalOn = () => String(process.env.JOURNAL || 'on').toLowerCase() !== 'off'
 
-const store = () => (state.journal ??= { tasks: [] })
+// The tasks, read once from the store (SQLite, src/task-store.js) and kept in memory; every change writes its task.
+let cache = null
+const store = () => (cache ??= { tasks: loadTasks(MAX_TASKS) })
+const keep = (t) => t && putTask(t)
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,80}$/
 export const validId = (id) => (typeof id === 'string' && ID.test(id) ? id : '')
@@ -48,6 +51,9 @@ export function maskEvidence(text) {
 }
 
 export const findTask = (id) => store().tasks.find((t) => t.id === id) || null
+export const listTasks = () => store().tasks.slice()
+// Tasks still running, optionally only one side's ("pc" = opened by the PC).
+export const unfinishedTasks = ({ by } = {}) => store().tasks.filter((t) => t.status === 'running' && (!by || t.by === by))
 
 // Opens a task, or returns the open one with that id. source: whatsapp | pc | job | task | mission | live | discord...
 export function openTask({ id, title = '', source = '', by = 'server', limits } = {}, now = Date.now()) {
@@ -57,7 +63,10 @@ export function openTask({ id, title = '', source = '', by = 'server', limits } 
   if (old) {
     if (title && !old.title) old.title = clip(title, TEXT_CHARS)
     // A task worked on in rounds (a long mission) is running again while a round runs.
-    if (old.status !== 'running') Object.assign(old, { status: 'running', updated: now })
+    if (old.status !== 'running') {
+      Object.assign(old, { status: 'running', updated: now })
+      keep(old)
+    }
     return old
   }
   const t = {
@@ -77,9 +86,11 @@ export function openTask({ id, title = '', source = '', by = 'server', limits } 
   // Old finished tasks go first; a running task is never dropped to make room.
   while (s.tasks.length > MAX_TASKS) {
     const i = s.tasks.findIndex((x) => x.status !== 'running')
-    s.tasks.splice(i >= 0 ? i : 0, 1)
+    const [gone] = s.tasks.splice(i >= 0 ? i : 0, 1)
+    if (gone) dropTask(gone.id)
   }
-  save()
+  keep(t)
+  pruneTasks(MAX_TASKS)
   return t
 }
 
@@ -130,18 +141,18 @@ export function writeStep(taskId, raw = {}, { by = 'server', now = Date.now() } 
   }
   if (step.state === 'failed') task.spent.fails++
   task.updated = now
-  save()
+  keep(task)
   return { task, step: task.steps[i >= 0 ? i : task.steps.length - 1], stale: false }
 }
 
 export function endTask(taskId, { status = 'done', reason = '' } = {}, now = Date.now()) {
   const task = findTask(taskId)
   if (!task) return null
-  task.status = ['done', 'stopped', 'failed'].includes(status) ? status : 'done'
+  task.status = ['done', 'stopped', 'failed', 'unknown'].includes(status) ? status : 'done'
   if (reason) task.reason = clip(reason, 200)
   task.ended = now
   task.updated = now
-  save()
+  keep(task)
   return task
 }
 
@@ -153,7 +164,7 @@ export function addSpent(taskId, { ms = 0, usd = 0, tokens = 0, calls = 0 } = {}
   task.spent.usd = Math.round((task.spent.usd + usd) * 10000) / 10000
   task.spent.tokens += tokens
   task.spent.calls += calls
-  save()
+  keep(task)
 }
 
 // Tasks nobody touched for STALE_MS are not running any more, whatever they last said.
@@ -164,10 +175,10 @@ export function closeStale(now = Date.now()) {
       t.status = 'stopped'
       t.reason = 'אף אחד לא כתב למשימה הזאת שעות, אז היא סומנה כנעצרה.'
       t.ended = now
+      keep(t)
       n++
     }
   }
-  if (n) save()
   return n
 }
 
@@ -238,7 +249,7 @@ export function toolStep(taskId, { id, name, action, failed, check, waiting } = 
   const { step } = writeStep(taskId, raw)
   if (step) {
     step.action = Boolean(action)
-    save()
+    keep(findTask(taskId))
   }
   return step
 }
@@ -289,4 +300,40 @@ export function journalWrite(body = {}, now = Date.now()) {
   return { ...taskView(task), ...journalLimits(task, now), stale }
 }
 
-export const _test = { normalizeStep, reset: () => (state.journal = { tasks: [] }) }
+// Words that mark an action that cannot be taken back. A step like this that already ran is never run again after a
+// restart without checking first, and if it cannot be checked, he is asked.
+export const IRREVERSIBLE = /(send|reply|forward|post|publish|delete|remove|trash|pay|buy|order|book|purchase|transfer|cancel|errand|whatsapp|mail|message|sms|call|שלח|מחק|שלם|קנ|הזמ)/i
+const irreversible = (s) => IRREVERSIBLE.test(`${s.tool || ''} ${s.text || ''}`)
+
+// What a task got done before it was cut, for whoever picks it up after a restart (a mission, PD). Plain Hebrew,
+// no evidence text. Empty when there is nothing in it.
+export function progressNote(taskId) {
+  const t = findTask(taskId)
+  if (!t?.steps.length) return ''
+  const name = (s) => s.text || s.tool
+  const list = (a) => [...new Set(a.map(name))].slice(0, 10).join(', ')
+  const verified = t.steps.filter((s) => s.state === 'verified')
+  const ran = t.steps.filter((s) => s.state === 'done' || s.state === 'unknown')
+  const once = ran.filter(irreversible)
+  const failed = t.steps.filter((s) => s.state === 'failed')
+  const open = t.steps.filter((s) => s.state === 'planned' || s.state === 'waiting')
+  return [
+    verified.length && `כבר בוצע ואומת: ${list(verified)}.`,
+    ran.length && `רץ אבל לא נבדק: ${list(ran)}. קרא את המצב לפני שאתה ממשיך מהם.`,
+    once.length && `אל תחזור על אלה, הם לא הפיכים וכבר רצו: ${list(once)}. אם אי אפשר לבדוק שהם קרו, תשאל אותו.`,
+    failed.length && `נכשל: ${list(failed)}.`,
+    open.length && `עוד לא נעשה: ${list(open)}.`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+// After a restart, once: a task of the server's own that was still "running" did not finish, whatever it last
+// said. A task continued elsewhere (a long mission, PD's own, a hand-off PD may still be doing) is left to them.
+export function recoverTasks(now = Date.now()) {
+  const cut = store().tasks.filter((t) => t.status === 'running' && t.by === 'server' && !/^(mission|hand|pc)-/.test(t.id))
+  for (const t of cut) endTask(t.id, { status: 'unknown', reason: 'Helper הופעל מחדש באמצע, אז לא ידוע אם הסתיימה.' }, now)
+  return cut
+}
+
+export const _test = { normalizeStep, reset: () => { for (const t of store().tasks) dropTask(t.id); cache = { tasks: [] } }, reload: () => (cache = null) }

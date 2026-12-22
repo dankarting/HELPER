@@ -6,6 +6,7 @@
 // was cut midway, so it checks what was already done before anything that cannot be undone, and every approval is
 // asked again as usual. A task run by something else (Claude Code) is not resumed. JOB_RESUME=off: as before.
 import { missionsOn, startMission } from './missions.js'
+import { progressNote, endTask } from './task-journal.js'
 
 export const jobResumeOn = () => String(process.env.JOB_RESUME || 'on').toLowerCase() !== 'off' && Boolean(missionsOn())
 export const RESUME_HOURS = 3
@@ -20,7 +21,11 @@ export function resumeCut(cut = [], now = Date.now()) {
   const lost = []
   for (const j of cut) {
     const fresh = now - (j.startedAt || 0) <= RESUME_HOURS * 3600000
-    const r = jobResumeOn() && j.resume && fresh ? startMission({ title: j.title, goal: j.resume, details: RESUME_NOTE }, now) : null
+    // What the task journal says it already did (src/task-journal.js): the mission picks up from there and never
+    // repeats something that cannot be undone without checking first.
+    const done = j.taskId ? progressNote(j.taskId) : ''
+    const r = jobResumeOn() && j.resume && fresh ? startMission({ title: j.title, goal: j.resume, details: done ? `${RESUME_NOTE}\nמה שהיומן אומר שכבר קרה:\n${done}` : RESUME_NOTE }, now) : null
+    if (j.taskId) endTask(j.taskId, { status: r?.mission ? 'stopped' : 'unknown', reason: r?.mission ? `נקטעה בהפעלה מחדש, ממשיכה כמשימה ארוכה #${r.mission.id}` : 'נקטעה בהפעלה מחדש' }, now)
     if (r?.mission) {
       j.resumed = r.mission.id
       resumed.push(j)

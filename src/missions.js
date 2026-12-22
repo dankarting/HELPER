@@ -17,6 +17,10 @@ import { state, save, newId } from './store.js'
 import { config } from './config.js'
 import { inQuietHours } from './outbox.js'
 import { missionMaxUsd } from './task-budget.js'
+import { progressNote } from './task-journal.js'
+
+// The steps the journal kept for this mission's task, so a round cut by a restart or a model outage is not redone.
+const journalProgress = (m) => progressNote(`mission-${m.id}`)
 
 export const missionsOn = () => config.missions
 const MAX_ACTIVE = 3
@@ -117,7 +121,7 @@ export function missionsBlock(english = false) {
 const ROUND_PROMPT = (m, { last, awake }) => `[זו משימה ארוכה שהמשתמש נתן לך. אתה עובד עליה לבד בסבבים, והוא לא רואה את הסבבים, רק את התשובה בסוף. אל תשאל אותו כלום בטקסט: שאלה אמיתית שבלעדיה אי אפשר להמשיך כותבים ב-"blocked".]
 המטרה: ${m.goal}
 ${m.details ? `מה ידוע: ${m.details}\n` : ''}${m.doneWhen ? `גמור כש: ${m.doneWhen}\n` : ''}סבב ${m.round + 1}${last ? ' (הסבב האחרון: כתוב עכשיו את התשובה הסופית ממה שנמצא, וסמן finished)' : ''}.
-${m.plan.length ? `התוכנית:\n${m.plan.map((s, i) => `${i + 1}. [${s.done ? 'בוצע' : 'פתוח'}] ${s.step}`).join('\n')}\n` : 'עוד אין תוכנית: התחל בלפרק את המטרה ל-3 עד 10 שלבים קטנים שאפשר לבדוק, ואז עבוד על הראשונים.\n'}${m.notes ? `\nמה שכבר נמצא בסבבים הקודמים (אל תעשה את זה שוב):\n${m.notes}\n` : ''}${m.answers.length ? `\nתשובות שלו:\n${m.answers.map((x) => `- ${x.q} → ${x.a}`).join('\n')}\n` : ''}${m.deferred.length ? `\nפעולות שחיכו לאישור שלו כי היו שעות שקט: ${m.deferred.join('; ')}. ${awake ? 'עכשיו הוא ער: בצע אותן, והאישור יתבקש ממנו כרגיל.' : 'עדיין שעות שקט: אל תנסה אותן שוב, המשך בשאר.'}\n` : ''}
+${m.plan.length ? `התוכנית:\n${m.plan.map((s, i) => `${i + 1}. [${s.done ? 'בוצע' : 'פתוח'}] ${s.step}`).join('\n')}\n` : 'עוד אין תוכנית: התחל בלפרק את המטרה ל-3 עד 10 שלבים קטנים שאפשר לבדוק, ואז עבוד על הראשונים.\n'}${m.notes ? `\nמה שכבר נמצא בסבבים הקודמים (אל תעשה את זה שוב):\n${m.notes}\n` : ''}${journalProgress(m) ? `\nמה שהיומן של המשימה רשם מהסבבים הקודמים, גם מסבב שנקטע (src/task-journal.js):\n${journalProgress(m)}\n` : ''}${m.answers.length ? `\nתשובות שלו:\n${m.answers.map((x) => `- ${x.q} → ${x.a}`).join('\n')}\n` : ''}${m.deferred.length ? `\nפעולות שחיכו לאישור שלו כי היו שעות שקט: ${m.deferred.join('; ')}. ${awake ? 'עכשיו הוא ער: בצע אותן, והאישור יתבקש ממנו כרגיל.' : 'עדיין שעות שקט: אל תנסה אותן שוב, המשך בשאר.'}\n` : ''}
 עכשיו: עבוד עם הכלים שלך על השלבים הפתוחים הבאים, כמה שאפשר בסבב הזה. מספרים, תאריכים, שמות וקישורים רק מהכלים, לא מהזיכרון. כל פעולה שדורשת אישור מבקשת אותו כרגיל; אם לא אושרה, אל תנסה שוב באותו סבב.
 בסוף התשובה כתוב בלוק JSON אחד בלבד, בתוך \`\`\`json:
 {"plan":[{"step":"שלב בעברית","done":true}], "notes":"מה מצאת או עשית בסבב הזה שצריך לזכור: עובדות, מספרים, קישורים, מה נכשל", "finished":false, "result":"", "blocked":""}
@@ -200,6 +204,13 @@ export async function runRound(m, notify, now = () => Date.now()) {
     current = null
     m.step = ''
     if (m.status !== 'running') return // stopped while it ran
+    // Every model is out of quota or credit: not this mission's failure. It waits until they come back and goes on
+    // from where it was, with nothing lost (src/llm.js exhausted).
+    if (e?.exhausted) {
+      m.nextAt = Math.max(now() + GAP_MS, Number(e.resumeAt) || 0)
+      m.notes = clip(`${m.notes}\nסבב ${m.round + 1}: המודלים לא זמינים (מכסה), ממשיך כשיחזרו`)
+      return save()
+    }
     m.fails = (m.fails || 0) + 1
     m.notes = clip(`${m.notes}\nסבב ${m.round + 1}: ${ac.signal.reason?.message === 'timeout' ? `עבר ${ROUND_MINUTES} דק', ממשיך בסבב הבא` : `נכשל (${String(e.message).slice(0, 120)})`}`)
     m.round++

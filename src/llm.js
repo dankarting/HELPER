@@ -2,6 +2,7 @@ import { config } from './config.js'
 import { state } from './store.js'
 import { recordUsage } from './metrics.js'
 import { chargeUsage } from './task-budget.js'
+import { gated } from './model-gate.js'
 
 const RETRY_DELAYS = [2000, 6000]
 const MAX_WAIT = 70000
@@ -132,6 +133,12 @@ async function request(body, signal) {
     error.status = res.status
     // Rate limits and server errors pass; a bad key or bad request will not get better.
     error.retry = res.status === 429 || res.status >= 500
+    // Out of credit (402) on this key or model: not a reason to fail the task. This model sits out for a while and
+    // the next one in the lineup (another model, the backup provider) takes the call.
+    if (res.status === 402) {
+      error.retry = true
+      if (!(Number(res.headers.get('retry-after')) > 0)) error.wait = 30 * 60000
+    }
     // The provider says how long until this model's budget frees up: seconds for the per-minute one, hours for a daily cap.
     const wait = Number(res.headers.get('retry-after')) * 1000
     if (wait > 0) error.wait = wait + 500
@@ -269,12 +276,14 @@ export async function llm(messages, tools, preferred = chatModel(), patience = P
     if (!model) {
       // Every model is out of budget: wait for whichever frees up first, unless that is a daily cap.
       const wait = Math.min(...models.map((m) => limitedUntil.get(m))) - Date.now()
-      if (wait > MAX_WAIT) throw new Error(`נגמרה המכסה היומית של כל המודלים החינמיים. היא מתחדשת בעוד כ-${Math.ceil(wait / 60000)} דקות. אפשר להוסיף ספק גיבוי באתר ההגדרות, תחת "מודל AI".`)
+      // A typed error, so work that can wait (a mission round) pauses until then instead of failing (src/missions.js).
+      if (wait > MAX_WAIT) throw Object.assign(new Error(`נגמרה המכסה של כל המודלים. היא מתחדשת בעוד כ-${Math.ceil(wait / 60000)} דקות. אפשר להוסיף ספק גיבוי באתר ההגדרות, תחת "מודל AI".`), { exhausted: true, resumeAt: Date.now() + wait })
       await sleep(Math.max(250, wait), signal)
       continue
     }
     try {
-      return await request({ ...body, model }, signal)
+      // Through the queue (src/model-gate.js): his voice first, background work last, a few calls at a time.
+      return await gated(() => request({ ...body, model }, signal), { signal })
     } catch (e) {
       if (signal?.aborted || e instanceof Aborted) throw new Aborted()
       health.errorAt = Date.now()

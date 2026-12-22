@@ -10,6 +10,7 @@ import { runTurn, runTask, runBackground, runIsolated, runSideTurn, voiceFirst, 
 import { setMissionHooks } from './missions.js'
 import { startJob, stopJobs, jobsText, listJobs, interruptedJobs } from './jobs.js'
 import { resumeCut, resumedLine } from './job-resume.js'
+import { newTaskId, recoverTasks } from './task-journal.js'
 import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
 import * as inflight from './inflight.js'
@@ -672,10 +673,12 @@ function declinePendingConfirm() {
 // Starts a background task (start_background_task). Its result, or why it failed, arrives as its own message.
 // `run(signal, setStep)` replaces the agent for work done by something else (Claude Code).
 function background(title, instruction, run) {
+  // Its record in the task journal, kept with the job so a restart can read what it already did (src/job-resume.js).
+  const taskId = run ? '' : newTaskId('job')
   const done = backgroundDone({ external: Boolean(run), send: (text) => wa.send(state.owner.jid, text) })
   const job = startJob(
     title,
-    run || ((signal, setStep) => runBackground(title, instruction, { source: 'job', confirm: (q, media) => confirm(`(${title}) ${q}`, media), sendMedia, say, signal, patient: true, setStep })),
+    run || ((signal, setStep) => runBackground(title, instruction, { source: 'job', taskId, confirm: (q, media) => confirm(`(${title}) ${q}`, media), sendMedia, say, signal, patient: true, setStep })),
     // runBackground adds its own result to the conversation; a task run by something else, or one that failed,
     // leaves its status there (never the result or the error text), so "סיימת?" has something to refer to.
     (...args) => {
@@ -683,7 +686,7 @@ function background(title, instruction, run) {
       return done(...args)
     },
     // A task of Helper's own agent can be started again after a restart (src/job-resume.js).
-    run ? {} : { resume: instruction }
+    run ? {} : { resume: instruction, taskId }
   )
   avatarEvent('task-start')
   return job
@@ -741,6 +744,8 @@ const { resumed: resumedJobs, lost: lostJobs } = resumeCut(cutShort)
 // What a restart cut in the conversation itself (src/agent.js): a turn of his, results that waited for it, and the
 // tasks above. The history gets their status; he gets one more line only for a result that may not have reached him.
 const cutTalk = recoverConversation(cutShort)
+// Tasks of the server's own that a restart cut are marked "unknown" in the journal, never left "running".
+recoverTasks()
 if (cutTalk.cutTurn || cutTalk.unsure.length) console.log(`[agent] אחרי הפעלה מחדש: ${cutTalk.cutTurn ? 'תור אחד נקטע, ' : ''}${cutTalk.unsure.length} תוצאות שלא ידוע אם הגיעו`)
 if (cutTalk.unsure.length) outbox.notify(recoveryNotice(cutTalk), true).catch(() => {})
 if (lostJobs.length) outbox.notify(line('tasksCut', lostJobs.map((j) => `"${j.title}"`).join(', '), lostJobs.length > 1), true).catch(() => {})

@@ -48,7 +48,7 @@ import {
   takeSlot,
   wavFromPcm,
 } from './live-voice.js'
-import { journalOn, findTask, validId, newTaskId, taskView, journalLimits, journalWrite } from './task-journal.js'
+import { journalOn, findTask, unfinishedTasks, validId, newTaskId, taskView, journalLimits, journalWrite } from './task-journal.js'
 import { attachFaceTrack, faceSnapshot, handleFaceHttp, handleFaceUpgrade, presentSpeech } from './face.js'
 
 const PAGE = path.join(ROOT, 'src', 'ui.html')
@@ -516,6 +516,8 @@ export function startUi({ connectedSince, restart, agent, liveTurn, panel = null
         if (!bridgeToken || !same(given, bridgeToken)) return send(res, 403, { error: 'bridge token missing or wrong' })
         if (!journalOn()) return send(res, 503, { error: 'journal off (JOURNAL=off)' })
         if (req.method === 'GET') {
+          // After the PC restarts, PD asks for its tasks that never ended, to read the state and pick up from there.
+          if (url.searchParams.get('open') === 'pc') return send(res, 200, { tasks: unfinishedTasks({ by: 'pc' }).map(taskView) })
           const t = findTask(validId(url.searchParams.get('task')))
           return t ? send(res, 200, { ...taskView(t), ...journalLimits(t) }) : send(res, 404, { error: 'no such task' })
         }

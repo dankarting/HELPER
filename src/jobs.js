@@ -10,7 +10,7 @@ const running = new Map() // id -> { id, title, startedAt, ac, step }
 let nextId = 1
 
 const persist = () => {
-  state.jobs = [...running.values()].map(({ id, title, startedAt, resume }) => ({ id, title, startedAt, ...(resume && { resume }) }))
+  state.jobs = [...running.values()].map(({ id, title, startedAt, resume, taskId }) => ({ id, title, startedAt, ...(resume && { resume }), ...(taskId && { taskId }) }))
   save()
 }
 
@@ -34,7 +34,7 @@ export function startJob(title, run, onDone, meta = {}) {
   }
   const id = nextId++
   const ac = new AbortController()
-  const job = { id, title: String(title).slice(0, 60), startedAt: Date.now(), ac, step: '', ...(meta.resume && { resume: String(meta.resume).slice(0, 1500) }) }
+  const job = { id, title: String(title).slice(0, 60), startedAt: Date.now(), ac, step: '', ...(meta.resume && { resume: String(meta.resume).slice(0, 1500) }), ...(meta.taskId && { taskId: String(meta.taskId) }) }
   running.set(id, job)
   persist()
   const limit = setTimeout(() => ac.abort(new Error('timeout')), MAX_MINUTES * 60000)

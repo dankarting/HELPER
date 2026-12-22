@@ -370,7 +370,7 @@ await test('a model request to another port, path, host, scheme or model is not 
       fs.cpSync(path.join(ROOT, 'src'), path.join(root, 'src'), { recursive: true })
       fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(root, 'package.json'))
       fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(root, 'node_modules'), 'junction')
-      fs.writeFileSync(path.join(root, 'src', 'llm.js'), to ? llm.replace(from, to) : llm.replace('const body = { messages, ...extra }', "const body = { messages, ...extra, model: 'sentinel-other-model' }").replace('return await request({ ...body, model }, signal)', 'return await request({ model, ...body }, signal)'))
+      fs.writeFileSync(path.join(root, 'src', 'llm.js'), to ? llm.replace(from, to) : llm.replace('const body = { messages, ...extra }', "const body = { messages, ...extra, model: 'sentinel-other-model' }").replace('request({ ...body, model }, signal)', 'request({ model, ...body }, signal)'))
       model.hits.length = 0
       elsewhere.hits.length = 0
       const r = await run(['--real', '--root', root, '--only', 'listen-first', '--conditions', 'fresh', '--max-runs', '1', '--max-requests', '20', '--confirm-route', `stand-in-model@http://127.0.0.1:${model.port}/v1`], { HELPER_ENV_FILE: routeEnv('patched.env', model.port) })
