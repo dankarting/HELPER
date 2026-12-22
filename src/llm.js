@@ -1,8 +1,8 @@
 import { config } from './config.js'
-import { state } from './store.js'
+import { state, save } from './store.js'
 import { recordUsage } from './metrics.js'
 import { chargeUsage } from './task-budget.js'
-import { gated } from './model-gate.js'
+import { gated, gateStats } from './model-gate.js'
 
 const RETRY_DELAYS = [2000, 6000]
 const MAX_WAIT = 70000
@@ -76,6 +76,20 @@ export function modelsLine() {
 
 // Until when each model is out of its per-minute budget, as the provider last reported it.
 const limitedUntil = new Map()
+// A long rest (no credit, a daily cap) outlives a restart, so a fresh process does not knock on the same empty
+// model again first thing (state.modelRests: { model: until }).
+const LONG_REST = 5 * 60000
+for (const [m, until] of Object.entries(state.modelRests || {})) if (until > Date.now()) limitedUntil.set(m, until)
+function restModel(model, until) {
+  limitedUntil.set(model, until)
+  if (until - Date.now() < LONG_REST) return
+  const rests = Object.fromEntries(Object.entries(state.modelRests || {}).filter(([, t]) => t > Date.now()))
+  rests[model] = until
+  state.modelRests = rests
+  try {
+    save()
+  } catch {}
+}
 const isLimited = (model) => (limitedUntil.get(model) || 0) > Date.now()
 
 // The last real answer and the last failure from the provider, for the settings page.
@@ -293,9 +307,23 @@ export async function llm(messages, tools, preferred = chatModel(), patience = P
       // The primary provider hiccuping (network, timeout, overload) sits out a minute so the turn moves on at once.
       if (providerOf(model) === config.llm.primary && !e.wait) e.wait = 60000
       // Out of budget, or a server or network hiccup: this model sits out and the next one is tried.
-      limitedUntil.set(model, Date.now() + (e.wait || RETRY_DELAYS[Math.min(failures, RETRY_DELAYS.length) - 1]))
+      restModel(model, Date.now() + (e.wait || RETRY_DELAYS[Math.min(failures, RETRY_DELAYS.length) - 1]))
     }
   }
+}
+
+// "מצב המודלים": who answers now, who is resting and until when, and how busy the queue is. No model call.
+export function modelsText(now = Date.now()) {
+  const models = lineup(chatModel())
+  const free = models.find((m) => !isLimited(m))
+  const rest = models.filter(isLimited).map((m) => `• ${m}: נח עוד ${Math.max(1, Math.ceil((limitedUntil.get(m) - now) / 60000))} דק'`)
+  const q = gateStats()
+  return [
+    free ? `עונה עכשיו: ${free}` : 'כל המודלים נחים עכשיו. משימות ארוכות מחכות שיחזרו.',
+    `הסדר: ${models.join(' ← ')}`,
+    rest.length ? `נחים:\n${rest.join('\n')}` : 'אף מודל לא נח.',
+    `בקשות שרצות עכשיו: ${q.active}, מחכות בתור: ${q.waiting}`,
+  ].join('\n')
 }
 
 // One-off background question (mail triage, watch checks, summaries): the cheap model first.

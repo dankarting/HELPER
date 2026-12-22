@@ -5,6 +5,7 @@
 // only ever holds ciphertext. Drive access uses the drive.file scope: Helper sees only the files it created.
 // Restore: node scripts/restore-backup.mjs <file.hbk> <target folder>
 import fs from 'node:fs'
+import { exportTasks } from './task-store.js'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { randomBytes, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto'
@@ -60,6 +61,14 @@ export function collect(dataDir = DATA_DIR, envFile = ENV_FILE) {
     const inner = {}
     walk(path.join(dataDir, name), dataDir, inner)
     for (const [rel, data] of Object.entries(inner)) files[`data/${rel}`] = data
+  }
+  // The task journal lives in SQLite (src/task-store.js): it goes in as one JSON file, read from the database, so
+  // the backup never holds a half-written database page.
+  try {
+    const tasks = exportTasks()
+    if (tasks) files['data/tasks.json'] = Buffer.from(tasks).toString('base64')
+  } catch (e) {
+    console.log(`[backup] task journal not included: ${e.message}`)
   }
   if (fs.existsSync(envFile)) files['env/.env'] = fs.readFileSync(envFile).toString('base64')
   return files

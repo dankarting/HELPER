@@ -336,4 +336,28 @@ export function recoverTasks(now = Date.now()) {
   return cut
 }
 
+// "מה עם המשימות": the last tasks, each with what it proved and what it cost. Titles only, never evidence.
+const STATUS_HE = { running: 'רצה', done: 'הסתיימה', stopped: 'נעצרה', failed: 'נכשלה', unknown: 'לא ידוע איך הסתיימה' }
+const VERDICT_HE = { verified: 'אומתה', unknown: 'לא אומתה', failed: 'הבדיקה הראתה שלא עבדה', 'stopped-by-owner': 'עצרת אותה' }
+export function tasksText(limit = 8) {
+  const all = store().tasks.filter((t) => t.title || t.steps.length).slice(-limit).reverse()
+  if (!all.length) return 'עוד אין משימות ביומן.'
+  const lines = all.map((t) => {
+    const v = t.status === 'done' ? verdictOf(t) : ''
+    const how = v && VERDICT_HE[v] ? `${STATUS_HE.done}, ${VERDICT_HE[v]}` : STATUS_HE[t.status] || t.status
+    const steps = journalSummary(t.id)
+    const cost = t.spent?.usd >= 0.01 ? `, $${t.spent.usd.toFixed(2)}` : ''
+    const where = t.by === 'pc' ? ' (מחשב)' : ''
+    return `• ${t.title || 'בלי כותרת'}${where}: ${how}${cost}${steps ? `\n  ${steps}` : ''}${t.status !== 'done' && t.reason ? `\n  ${t.reason}` : ''}`
+  })
+  return `המשימות האחרונות:\n${lines.join('\n')}`
+}
+// The verdict for a chat turn: actions only (a lookup proves nothing either way).
+function verdictOf(t) {
+  const acts = t.steps.filter((s) => s.action || s.by === 'pc')
+  if (!acts.length) return ''
+  if (acts.some((s) => s.state === 'failed')) return 'failed'
+  return acts.every((s) => s.state === 'verified') ? 'verified' : 'unknown'
+}
+
 export const _test = { normalizeStep, reset: () => { for (const t of store().tasks) dropTask(t.id); cache = { tasks: [] } }, reload: () => (cache = null) }

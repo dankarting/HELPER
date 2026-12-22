@@ -10,7 +10,8 @@ import { runTurn, runTask, runBackground, runIsolated, runSideTurn, voiceFirst, 
 import { setMissionHooks } from './missions.js'
 import { startJob, stopJobs, jobsText, listJobs, interruptedJobs } from './jobs.js'
 import { resumeCut, resumedLine } from './job-resume.js'
-import { newTaskId, recoverTasks } from './task-journal.js'
+import { newTaskId, recoverTasks, tasksText } from './task-journal.js'
+import { modelsText } from './llm.js'
 import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
 import * as inflight from './inflight.js'
@@ -326,6 +327,8 @@ const wa = await startWhatsApp(async (m) => {
   }
   const command = parseCommand(text, { busy: Boolean(activeTurn) })
   if (command === 'jobs') return wa.send(state.owner.jid, jobsText())
+  if (command === 'tasks') return wa.send(state.owner.jid, tasksText())
+  if (command === 'models') return wa.send(state.owner.jid, modelsText())
   if (command) {
     // A question waiting for approval is answered "no" first, so the turn is not left hanging on it.
     if (pendingConfirm) {

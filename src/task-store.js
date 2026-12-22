@@ -4,6 +4,7 @@
 // written on its own, and the database survives a restart, so a task cut by a restart can be read back and resumed.
 // Without node:sqlite (an older Node), the journal stays in state.json as before: same API, nothing else changes.
 // TASK_STORE=json forces that.
+import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { DATA_DIR } from './config.js'
@@ -43,8 +44,29 @@ export function loadTasks(limit = 60) {
     delete state.journal
     save()
   }
+  // A restored backup brings tasks.json (exportTasks): taken in once, the newer row of each id wins.
+  const restored = path.join(DATA_DIR, 'tasks.json')
+  if (fs.existsSync(restored)) {
+    try {
+      const have = new Map(d.prepare('SELECT id, updated FROM tasks').all().map((r) => [r.id, r.updated]))
+      for (const t of JSON.parse(fs.readFileSync(restored, 'utf8'))) if (t?.id && (t.updated || 0) > (have.get(t.id) || 0)) putTask(t)
+      fs.renameSync(restored, `${restored}.imported`)
+    } catch (e) {
+      console.log(`[task-store] tasks.json not read: ${e.message}`)
+    }
+  }
   const rows = d.prepare('SELECT body FROM tasks ORDER BY updated DESC LIMIT ?').all(limit)
   return rows.map((r) => JSON.parse(r.body)).reverse()
+}
+
+// For the Drive backup (src/backup.js): every task as JSON, read straight from the database.
+export function exportTasks() {
+  // No journal yet: nothing to add, and the backup does not create an empty database.
+  if (!db && !fs.existsSync(DB_FILE)) return null
+  const d = open()
+  if (!d) return null
+  const rows = d.prepare('SELECT body FROM tasks ORDER BY updated').all()
+  return rows.length ? JSON.stringify(rows.map((r) => JSON.parse(r.body))) : null
 }
 
 export function putTask(t) {
