@@ -40,6 +40,7 @@ const TESTS = [
   'src/hearing-selftest.js',
   'src/speech-text-selftest.js',
   'src/exam-prep-selftest.js',
+  'src/notebooklm-selftest.js',
   'src/near-miss-selftest.js',
   'src/audit-selftest.js',
   'src/fast-commands-selftest.js',

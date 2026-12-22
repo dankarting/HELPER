@@ -8,6 +8,7 @@ import { inQuietHours } from './outbox.js'
 import * as google from './google.js'
 import { listEvents, calendarOn } from './calendar.js'
 import { llm, chatModel } from './llm.js'
+import { addNotebook, notebookOn } from './notebooklm.js'
 
 const DAY = 86400000
 const pad = (n) => String(n).padStart(2, '0')
@@ -219,10 +220,23 @@ export async function prepareExam(exam, deps = {}) {
   } catch (e) {
     console.log(`[exam-prep] doc: ${e.message}`)
   }
+  // A NotebookLM notebook with the same text as its source, in the signed-in cloud Gemini browser. A failure only
+  // leaves the Drive doc as the way in (NOTEBOOKLM=off: never tried).
+  let notebook = ''
+  let notebookError = ''
+  if (deps.notebook || (notebookOn() && process.env.HELPER_OFFLINE !== '1')) {
+    try {
+      const made = await (deps.notebook || addNotebook)(`${exam.title} (${shortDate(exam.date)})\n\n# סיכום\n${parts.summary}\n\n# בוחן תרגול\n${parts.quiz}\n\n# תשובות\n${parts.answers}`)
+      notebook = made?.link || ''
+    } catch (e) {
+      notebookError = e.message
+      console.log(`[exam-prep] notebooklm: ${e.message}`)
+    }
+  }
   const b = box()
-  b.done[exam.key] = { at: Date.now(), date: exam.date, title: exam.title, link, quiz: parts.quiz.slice(0, 6000), answers: parts.answers.slice(0, 6000) }
+  b.done[exam.key] = { at: Date.now(), date: exam.date, title: exam.title, link, notebook, quiz: parts.quiz.slice(0, 6000), answers: parts.answers.slice(0, 6000) }
   save()
-  return { link, ...parts, sources: sources.map((s) => s.title), general: !sources.length }
+  return { link, notebook, notebookError, ...parts, sources: sources.map((s) => s.title), general: !sources.length }
 }
 
 const DAYS_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
@@ -237,8 +251,11 @@ export function whenText(day, now = new Date()) {
 export function prepNotice(exam, result, now = new Date()) {
   const from = result.general ? 'לא מצאתי חומר מהכיתה ב-Drive או ב-Classroom, אז זה מהידע הכללי על הנושא.' : `מהחומר שמצאתי: ${result.sources.slice(0, 3).join(', ')}${result.sources.length > 3 ? ` ועוד ${result.sources.length - 3}` : ''}.`
   const lines = [`📚 יש לך *${exam.title}* ${whenText(exam.date, now)}. הכנתי לך סיכום ובוחן תרגול של 10 שאלות.`, from]
-  if (result.link) lines.push(`המסמך: ${result.link}`, 'ב-NotebookLM: מקור חדש ← Google Drive ← המסמך הזה, ומשם אפשר גם כרטיסיות וסיכום קולי.')
-  else lines.push('לא הצלחתי לשמור מסמך ב-Drive, אז הסיכום אצלי.')
+  if (result.notebook) lines.push(`פתחתי לך מחברת ב-NotebookLM עם הכול: ${result.notebook}`, 'שם יש גם כרטיסיות, מבחן וסיכום קולי.')
+  if (result.link) lines.push(`המסמך: ${result.link}`)
+  if (result.link && !result.notebook) lines.push('ב-NotebookLM: מקור חדש ← Google Drive ← המסמך הזה, ומשם אפשר גם כרטיסיות וסיכום קולי.')
+  if (!result.link && !result.notebook) lines.push('לא הצלחתי לשמור מסמך ב-Drive, אז הסיכום אצלי.')
+  if (result.notebookError && !result.notebook) lines.push(`מחברת ב-NotebookLM לא נפתחה: ${result.notebookError}`)
   lines.push('רוצה שאבחן אותך כאן? תכתוב "תבחן אותי".')
   return lines.join('\n')
 }
@@ -392,7 +409,7 @@ export const examPrepTool = {
       rememberExams([], now)
       const b = box()
       if (!b.exams.length && !Object.keys(b.done).length) return 'אין מבחנים קרובים שאני יודע עליהם.'
-      return b.exams.map((e) => `• ${e.title} ${whenText(e.date, now)}${b.done[e.key] ? ` (מוכן${b.done[e.key].link ? `: ${b.done[e.key].link}` : ''})` : ''}`).join('\n')
+      return b.exams.map((e) => `• ${e.title} ${whenText(e.date, now)}${b.done[e.key] ? ` (מוכן${b.done[e.key].link ? `: ${b.done[e.key].link}` : ''}${b.done[e.key].notebook ? `, NotebookLM: ${b.done[e.key].notebook}` : ''})` : ''}`).join('\n')
     }
     if (action === 'quiz') {
       const p = findPrepared(title, now)
@@ -403,6 +420,6 @@ export const examPrepTool = {
     const exam = { key: `manual:${plain(title)}:${dayOf(date)}`, title: plain(title), subject: subjectOf(title), date: dayOf(date), topics, from: 'manual' }
     rememberExams([exam], now)
     const r = await prepareExam(exam, deps)
-    return `הכנה ל${exam.title} מוכנה.${r.link ? ` המסמך: ${r.link}` : ' (לא נשמר מסמך ב-Drive)'}\n${r.general ? 'לא נמצא חומר מהכיתה, אז זה מהידע הכללי.' : `החומר: ${r.sources.join(', ')}`}\n\nסיכום:\n${r.summary.slice(0, 1500)}\n\nתציע לו לבחון אותו (action=quiz).`
+    return `הכנה ל${exam.title} מוכנה.${r.link ? ` המסמך: ${r.link}` : ' (לא נשמר מסמך ב-Drive)'}${r.notebook ? ` מחברת NotebookLM: ${r.notebook}` : r.notebookError ? ` (NotebookLM: ${r.notebookError})` : ''}\n${r.general ? 'לא נמצא חומר מהכיתה, אז זה מהידע הכללי.' : `החומר: ${r.sources.join(', ')}`}\n\nסיכום:\n${r.summary.slice(0, 1500)}\n\nתציע לו לבחון אותו (action=quiz).`
   },
 }
