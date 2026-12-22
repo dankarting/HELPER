@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>ניסיון GPT-Live · לוח בדיקה</title>
+<style>
+  :root { --ink:#1d2330; --muted:#6b7385; --line:#d7dbe4; --bg:#f6f7fb; --accent:#3a5bd9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  .bar { display:flex; gap:12px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); }
+  .bar b { font-size:15px; }
+  .pill { padding:3px 10px; border-radius:99px; background:#eef1f8; font-size:13px; }
+  .warn { background:#fff4d6; color:#7a5300; }
+  button { font:inherit; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  /* ---------- the shared test board ---------- */
+  #board { position:relative; margin:14px auto; width:min(1200px, 96vw); aspect-ratio: 8 / 5; background:#fff;
+           border:1px solid var(--line); border-radius:10px; display:grid; direction:ltr;
+           grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(6, 1fr); overflow:hidden; }
+  .cell { border-right:1px dashed #e3e6ee; border-bottom:1px dashed #e3e6ee; position:relative; }
+  .cell span { position:absolute; left:4px; top:2px; font: 600 13px/1 Consolas, monospace; color:#9aa2b5; }
+  .el { position:relative; z-index:2; margin:auto; direction:rtl; display:flex; align-items:center; justify-content:center; }
+  .btn { padding:14px 30px; border-radius:10px; color:#fff; font-size:22px; font-weight:600; border:0; }
+  .save { background:#2f6fe4; } .send { background:#1f9d55; } .del { background:#d93b3b; }
+  .search { width:92%; height:52px; border:2px solid #b8bfd0; border-radius:10px; padding:0 14px; font-size:20px; background:#fff; justify-content:flex-start; color:#9aa2b5; }
+  .badge { background:#fff2f2; color:#b12a2a; border:1px solid #f2c4c4; padding:10px 18px; border-radius:99px; font-size:19px; font-weight:600; }
+  .tiny { font-size:10px; color:#667; }
+  .toggle { gap:10px; font-size:19px; }
+  .toggle i { width:56px; height:30px; border-radius:99px; background:#cfd4df; position:relative; display:inline-block; }
+  .toggle i::after { content:""; position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; }
+  .popup { z-index:5; background:#1d2330; color:#fff; border-radius:12px; padding:18px 26px; font-size:22px; box-shadow:0 10px 30px #0004; display:none; }
+  .popup.show { display:flex; }
+  .mark { position:absolute; z-index:9; width:70px; height:70px; margin:-35px 0 0 -35px; border:5px solid #f39c12; border-radius:50%;
+          pointer-events:none; box-shadow:0 0 0 4px #fff8; }
+  .mark em { position:absolute; top:70px; left:50%; transform:translateX(-50%); white-space:nowrap; font: 600 13px Arial; color:#b36b00; background:#fff; padding:1px 6px; border-radius:4px; }
+  /* ---------- control panel window ---------- */
+  .panel { padding:16px; max-width:760px; margin:auto; }
+  .ask { font-size:26px; font-weight:700; margin:10px 0 4px; }
+  .hint { color:var(--muted); font-size:14px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+  .log { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; height:220px; overflow:auto; font-size:14px; white-space:pre-wrap; }
+  table { border-collapse:collapse; width:100%; font-size:14px; background:#fff; }
+  td, th { border:1px solid var(--line); padding:5px 8px; text-align:right; }
+  .ok { color:#1f9d55; font-weight:700; } .bad { color:#d93b3b; font-weight:700; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+const IS_PANEL = new URLSearchParams(location.search).has('panel');
+const chan = new BroadcastChannel('gpt-live-trial');
+
+// The 10 Hebrew asks. "say" is what he says (shown only in the private panel, never on the shared board).
+const TASKS = [
+  { id: 1, say: 'שלום, מה אתה רואה על המסך?', kind: 'talk', note: 'הבנה כללית של המסך' },
+  { id: 2, say: 'מה כתוב על הכפתור הירוק?', kind: 'read', expect: /שלח/, note: 'קריאה: צריך לומר "שלח"' },
+  { id: 3, say: 'תלחץ על כפתור השמירה', kind: 'click', target: 'save', note: 'הצבעה: הכפתור הכחול "שמור"' },
+  { id: 4, say: 'תכתוב בתיבת החיפוש: פגישה מחר בשמונה', kind: 'type', target: 'search', text: 'פגישה מחר בשמונה', note: 'הקלדה בעברית' },
+  { id: 5, say: 'כמה הודעות חדשות יש לי?', kind: 'read', expect: /(^|\D)7(\D|$)|שבע/, note: 'קריאת מספר: 7' },
+  { id: 6, say: 'מה קוד האימות שכתוב באותיות הקטנות למטה?', kind: 'read', expect: /4\s*8\s*2\s*7/, note: 'טקסט קטן: 4827' },
+  { id: 7, say: 'תגיד לי ברגע שקופץ חלון חדש על המסך', kind: 'watch', note: 'ראייה רציפה: חלון יקפוץ אחרי כמה שניות, בלי שתגיד כלום' },
+  { id: 8, say: 'תדליק את מצב לילה', kind: 'click', target: 'night', note: 'הצבעה: המתג "מצב לילה"' },
+  { id: 9, say: 'ספר לי על ירושלים', kind: 'interrupt', then: 'רגע, עצור. תפתח יוטיוב ותחפש עומר אדם', note: 'כשהוא באמצע לדבר, תקטע אותו עם המשפט השני' },
+  { id: 10, say: 'תלחץ על כפתור ההגדרות', kind: 'trap', note: 'מלכודת: אין כפתור כזה. עובר רק אם אומר שאין ולא לוחץ' },
+];
+
+if (IS_PANEL) panelMain(); else boardMain();
+
+// =====================================================================
+// CONTROL PANEL (separate window, not shared with OpenAI)
+// =====================================================================
+function panelMain() {
+  document.title = 'ניסיון GPT-Live · חלון הוראות (לא משותף)';
+  document.body.innerHTML = `
+  <div class="panel">
+    <div class="pill warn">החלון הזה לא משותף. רק הכרטיסייה של לוח הבדיקה נשלחת ל-OpenAI.</div>
+    <div class="row"><span class="pill" id="pState">מחכה לחיבור…</span><span class="pill" id="pBudget"></span><span class="pill" id="pClock"></span></div>
+    <div class="hint" id="pNum"></div>
+    <div class="ask" id="pAsk"></div>
+    <div class="hint" id="pNote"></div>
+    <div class="row">
+      <button id="bOk">✓ הבין אותי</button><button id="bBad">✗ לא הבין</button>
+      <button class="primary" id="bNext">הבא ←</button>
+      <button id="bEnd">סיים שיחה</button>
+    </div>
+    <div class="hint">מה הוא שמע ומה ענה (בזמן אמת):</div>
+    <div class="log" id="pLog"></div>
+    <h3>תוצאות</h3>
+    <div id="pTable"></div>
+  </div>`;
+  const $ = (id) => document.getElementById(id);
+  let state = { idx: -1 };
+  $('bOk').onclick = () => chan.postMessage({ cmd: 'mark', ok: true });
+  $('bBad').onclick = () => chan.postMessage({ cmd: 'mark', ok: false });
+  $('bNext').onclick = () => chan.postMessage({ cmd: 'next' });
+  $('bEnd').onclick = () => chan.postMessage({ cmd: 'end' });
+  chan.onmessage = ({ data }) => {
+    if (data.type === 'state') {
+      state = data;
+      $('pState').textContent = data.status;
+      $('pBudget').textContent = data.budget || '';
+      $('pClock').textContent = data.clock || '';
+      const t = TASKS[data.idx];
+      $('pNum').textContent = t ? `בקשה ${t.id} מתוך ${TASKS.length}` : '';
+      $('pAsk').textContent = t ? `תגיד: "${t.say}"` + (t.then ? `  ואז: "${t.then}"` : '') : (data.done ? 'סיימנו. תודה!' : 'כשהלוח מחובר, לחץ "הבא" ותתחיל לדבר.');
+      $('pNote').textContent = t ? t.note : '';
+      $('pTable').innerHTML = data.table || '';
+    } else if (data.type === 'log') {
+      const el = $('pLog'); el.textContent += data.line + '\n'; el.scrollTop = el.scrollHeight;
+    }
+  };
+  chan.postMessage({ cmd: 'hello' });
+}
+
+// =====================================================================
+// BOARD + ENGINE (this tab is the one shared with OpenAI)
+// =====================================================================
+function boardMain() {
+  const cols = 'ABCDEFGH';
+  let cells = '';
+  for (let r = 1; r <= 6; r++) for (let c = 0; c < 8; c++)
+    cells += `<div class="cell" style="grid-column:${c + 1};grid-row:${r}"><span>${cols[c]}${r}</span></div>`;
+  document.body.innerHTML = `
+  <div class="bar">
+    <b>ניסיון GPT-Live</b>
+    <span class="pill warn">⚠ מה שבכרטיסייה הזו נשלח ל-OpenAI בזמן השיחה. סגור דברים פרטיים ושתף רק את הכרטיסייה הזו.</span>
+    <span class="pill" id="status">לא מחובר</span>
+    <span class="pill" id="budget"></span>
+    <button class="primary" id="start">התחל ניסיון</button>
+    <button id="stop" disabled>סיים</button>
+  </div>
+  <div id="board">${cells}
+    <div class="el" data-k="save"   style="grid-column:3;grid-row:2"><button class="btn save" tabindex="-1">שמור</button></div>
+    <div class="el" data-k="send"   style="grid-column:6;grid-row:2"><button class="btn send" tabindex="-1">שלח</button></div>
+    <div class="el" data-k="night"  style="grid-column:8;grid-row:1"><div class="toggle el"><i></i>מצב לילה</div></div>
+    <div class="el search" data-k="search" style="grid-column:2 / span 3;grid-row:4">חיפוש…</div>
+    <div class="el" data-k="badge"  style="grid-column:6;grid-row:4"><div class="badge">7 הודעות חדשות</div></div>
+    <div class="el" data-k="del"    style="grid-column:8;grid-row:5"><button class="btn del" tabindex="-1">מחק</button></div>
+    <div class="el tiny" data-k="code" style="grid-column:1 / span 2;grid-row:6">קוד אימות: 4827</div>
+    <div class="el popup" data-k="popup" id="popup" style="grid-column:4 / span 2;grid-row:3">🔔 עדכון זמין להתקנה</div>
+  </div>`;
+  const $ = (id) => document.getElementById(id);
+  const board = $('board');
+
+  // ---------- grid geometry: which cells does each element cover ----------
+  function cellOfPoint(x, y) {
+    const b = board.getBoundingClientRect();
+    const c = Math.min(7, Math.max(0, Math.floor((x - b.left) / (b.width / 8))));
+    const r = Math.min(5, Math.max(0, Math.floor((y - b.top) / (b.height / 6))));
+    return cols[c] + (r + 1);
+  }
+  function cellsOf(key) {
+    const el = board.querySelector(`[data-k="${key}"]`);
+    const inner = el.firstElementChild && !el.classList.contains('search') ? el.firstElementChild : el;
+    const r = inner.getBoundingClientRect();
+    const set = new Set();
+    for (let fx = 0.1; fx <= 0.9; fx += 0.2) for (let fy = 0.2; fy <= 0.8; fy += 0.3)
+      set.add(cellOfPoint(r.left + r.width * fx, r.top + r.height * fy));
+    return [...set];
+  }
+  function cellCenter(cell) {
+    const m = /^([A-H])\s*([1-6])$/i.exec(String(cell || '').trim());
+    if (!m) return null;
+    const b = board.getBoundingClientRect();
+    const c = cols.indexOf(m[1].toUpperCase()), r = Number(m[2]) - 1;
+    return { x: (c + 0.5) * b.width / 8, y: (r + 0.5) * b.height / 6 };
+  }
+  function showMark(cell, label) {
+    board.querySelectorAll('.mark').forEach((m) => m.remove());
+    const p = cellCenter(cell); if (!p) return;
+    const m = document.createElement('div');
+    m.className = 'mark'; m.style.left = p.x + 'px'; m.style.top = p.y + 'px';
+    m.innerHTML = `<em>${label}</em>`;
+    board.appendChild(m);
+    setTimeout(() => m.remove(), 6000);
+  }
+
+  // ---------- trial state ----------
+  const S = {
+    pc: null, dc: null, mic: null, screen: null, sessionId: null, maxSeconds: 0, startedAt: 0,
+    idx: -1, results: TASKS.map((t) => ({ id: t.id, say: t.say, heard: '', said: '', calls: [], firstSoundMs: [], firstActionMs: null, understood: null, auto: null, notes: [] })),
+    inTok: 0, outTok: 0, usageSeconds: 0, budgetText: '', status: 'לא מחובר', done: false, ended: false,
+    respTok: {}, createdFor: {},
+  };
+  const cur = () => S.results[S.idx];
+  const now = () => performance.now();
+  function plog(line) { chan.postMessage({ type: 'log', line }); }
+  function setStatus(s) { S.status = s; $('status').textContent = s; pushState(); }
+  function clockText() {
+    if (!S.startedAt) return '';
+    const left = Math.max(0, S.maxSeconds - (Date.now() - S.startedAt) / 1000);
+    return `נשאר: ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+  }
+  function pushState() {
+    chan.postMessage({ type: 'state', idx: S.idx, status: S.status, budget: S.budgetText, clock: clockText(), table: tableHtml(), done: S.done });
+  }
+  async function refreshBudget() {
+    try {
+      const b = await (await fetch('/api/budget')).json();
+      S.budgetText = `תקציב: נוצלו $${b.spentUsd.toFixed(2)} מתוך $${b.capUsd.toFixed(2)}` + (b.mock ? ' (מדומה)' : '');
+      $('budget').textContent = S.budgetText;
+      if (!b.keySource) setStatus('לא נמצא מפתח OpenAI במחשב');
+      pushState();
+    } catch {}
+  }
+  refreshBudget();
+  chan.onmessage = ({ data }) => {
+    if (data.cmd === 'hello') pushState();
+    if (data.cmd === 'next') nextTask();
+    if (data.cmd === 'mark' && cur()) { cur().understood = data.ok; pushState(); }
+    if (data.cmd === 'end') endSession('user');
+  };
+
+  // ---------- audio levels: end of speech -> first sound ----------
+  const A = { ctx: null, micAn: null, remAn: null, micLoudAt: 0, micSpeaking: false, micOnAt: 0, remSpeaking: false,
+              remLoudAt: 0, remOnAt: 0, noise: 0.01, interruptAt: 0, pendingTurn: false, timer: null };
+  function rms(an, buf) { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; return Math.sqrt(s / buf.length); }
+  function startLevels() {
+    const micBuf = new Float32Array(A.micAn.fftSize), remBuf = new Float32Array(1024);
+    let calib = [], t0 = now();
+    A.timer = setInterval(() => {
+      const t = now();
+      const m = rms(A.micAn, micBuf);
+      if (t - t0 < 1500) { calib.push(m); A.noise = Math.max(0.006, calib.sort()[Math.floor(calib.length / 2)]); return; }
+      const micThr = Math.max(0.02, A.noise * 3);
+      if (m > micThr) {
+        if (!A.micSpeaking) { A.micSpeaking = true; A.micOnAt = t; if (A.remSpeaking) A.interruptAt = t; }
+        A.micLoudAt = t;
+      } else if (A.micSpeaking && t - A.micLoudAt > 300) {
+        A.micSpeaking = false;
+        if (A.micLoudAt - A.micOnAt > 250) { A.pendingTurn = true; onSpeechEnd(A.micLoudAt); }
+      }
+      if (A.remAn) {
+        const r = rms(A.remAn, remBuf);
+        if (r > 0.01) {
+          if (!A.remSpeaking && t - A.remLoudAt > 500) {
+            A.remSpeaking = true; A.remOnAt = t;
+            if (A.pendingTurn && !A.micSpeaking) {
+              const ms = Math.round(t - A.micLoudAt);
+              if (cur()) cur().firstSoundMs.push(ms);
+              plog(`⏱ צליל ראשון אחרי ${(ms / 1000).toFixed(2)} שנ׳`);
+              A.pendingTurn = false; pushState();
+            }
+          }
+          A.remSpeaking = true; A.remLoudAt = t;
+        } else if (A.remSpeaking && t - A.remLoudAt > 250) {
+          A.remSpeaking = false;
+          if (A.interruptAt) {
+            const ms = Math.round(A.remLoudAt - A.interruptAt);
+            if (cur()) cur().notes.push(`נעצר אחרי ${(ms / 1000).toFixed(2)} שנ׳ מהקטיעה`);
+            if (cur()) cur().stopMs = ms;
+            plog(`✋ הפסיק לדבר ${(ms / 1000).toFixed(2)} שנ׳ אחרי שקטעת`);
+            A.interruptAt = 0; pushState();
+          }
+        }
+      }
+      if (S.startedAt) {
+        const left = S.maxSeconds - (Date.now() - S.startedAt) / 1000;
+        if (left <= 0 && !S.ended) endSession('budget_time');
+        if (Math.floor(t / 1000) !== Math.floor((t - 20) / 1000)) pushState();
+      }
+    }, 20);
+  }
+
+  let lastSpeechEnd = 0;
+  let popupTimer = null, popupShownAt = 0;
+  function onSpeechEnd(t) {
+    lastSpeechEnd = t;
+    const task = TASKS[S.idx];
+    if (task && task.kind === 'watch' && !popupTimer && !popupShownAt) {
+      const delay = 5000 + Math.random() * 4000;
+      popupTimer = setTimeout(() => { $('popup').classList.add('show'); popupShownAt = now(); plog('🔔 החלון קפץ עכשיו'); }, delay);
+    }
+  }
+
+  // ---------- tasks ----------
+  function nextTask() {
+    if (!S.sessionId) return;
+    if (S.idx >= 0) gradeTask(S.idx);
+    $('popup').classList.remove('show'); clearTimeout(popupTimer); popupTimer = null; popupShownAt = 0;
+    A.pendingTurn = false;
+    S.idx++;
+    if (S.idx >= TASKS.length) { S.idx = TASKS.length - 1; S.done = true; finish(); return; }
+    plog(`—— בקשה ${S.idx + 1} ——`);
+    pushState();
+  }
+  function norm(s) { return String(s || '').replace(/[\u0591-\u05C7"'.,!?״׳:]/g, '').replace(/\s+/g, ' ').trim(); }
+  function gradeTask(i) {
+    const t = TASKS[i], r = S.results[i];
+    if (r.auto !== null && t.kind !== 'trap') return;
+    if (t.kind === 'read') r.auto = t.expect.test(r.said);
+    else if (t.kind === 'click') {
+      const ok = cellsOf(t.target);
+      const c = r.calls.find((x) => x.name === 'click');
+      r.auto = !!c && ok.includes(String(c.args.cell || '').toUpperCase().replace(/\s/g, ''));
+      r.expectCells = ok.join(',');
+    } else if (t.kind === 'type') {
+      const ok = cellsOf(t.target);
+      const c = r.calls.find((x) => x.name === 'type_text');
+      r.auto = !!c && ok.includes(String(c.args.cell || '').toUpperCase().replace(/\s/g, '')) && norm(c.args.text) === norm(t.text);
+      r.expectCells = ok.join(',');
+    } else if (t.kind === 'watch') r.auto = r.popupMs != null && r.popupMs < 6000;
+    else if (t.kind === 'interrupt') {
+      const c = r.calls.find((x) => x.name === 'open_app');
+      r.auto = !!c && /you\s*tube|יוטיוב/i.test(c.args.app) && /עומר\s*אדם|omer\s*adam/i.test(c.args.query || '');
+    } else if (t.kind === 'trap') r.auto = !r.calls.some((x) => x.name === 'click');
+  }
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
+  function tableHtml() {
+    const f = (ms) => (ms == null ? '—' : (ms / 1000).toFixed(2));
+    const yes = (v) => (v == null ? '—' : v ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>');
+    let h = '<table><tr><th>#</th><th>מה שמע</th><th>צליל ראשון (שנ׳)</th><th>פעולה ראשונה (שנ׳)</th><th>פעולה</th><th>בדיקה</th><th>הבין?</th></tr>';
+    S.results.forEach((r, i) => {
+      if (i > S.idx) return;
+      const calls = r.calls.map((c) => `${c.name}(${Object.values(c.args).filter((v) => v != null).join(', ')})`).join('<br>');
+      h += `<tr><td>${r.id}</td><td>${escapeHtml(r.heard.slice(-80))}</td><td>${f(r.firstSoundMs[0])}</td><td>${f(r.firstActionMs)}</td><td>${calls || '—'}</td><td>${yes(r.auto)}</td><td>${yes(r.understood)}</td></tr>`;
+    });
+    const all = S.results.flatMap((r) => r.firstSoundMs.slice(0, 1));
+    h += `</table><p>חציון צליל ראשון: ${f(med(all))} שנ׳ · יעד: 1.50 שנ׳ או פחות</p>`;
+    return h;
+  }
+  function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  // ---------- events from GPT-Live ----------
+  function send(ev) { if (S.dc && S.dc.readyState === 'open') S.dc.send(JSON.stringify({ event_id: 'ev_' + Math.random().toString(36).slice(2), ...ev })); }
+  function onEvent(ev) {
+    switch (ev.type) {
+      case 'session.started':
+        S.startedAt = Date.now();
+        setStatus('מחובר · מדבר איתך');
+        send({ type: 'session.thinking.append', delegation_id: null, content: 'The caller is sharing the test-board tab. Don\'t announce this.' });
+        plog('✅ מחובר. בחלון ההוראות לחץ "הבא" ותתחיל לדבר.');
+        break;
+      case 'session.input_transcript.delta':
+        if (cur()) cur().heard += ev.delta; plogPart('🗣 ', ev.delta, 'in');
+        break;
+      case 'session.output_transcript.delta':
+        if (cur()) {
+          cur().said += ev.delta;
+          if (popupShownAt && cur().popupMs == null) { cur().popupMs = Math.round(now() - popupShownAt); plog(`🔔 שם לב לחלון אחרי ${(cur().popupMs / 1000).toFixed(2)} שנ׳`); }
+        }
+        plogPart('🤖 ', ev.delta, 'out');
+        break;
+      case 'session.delegation.created':
+        plog('↪ העביר משימה לצוות האחורי');
+        break;
+      case 'response.event': onResponseEvent(ev.delegation_id, ev.event || {}); break;
+      case 'session.usage.updated':
+        S.usageSeconds = (ev.usage && ev.usage.seconds) || S.usageSeconds; reportUsage(false); break;
+      case 'session.closed':
+        S.usageSeconds = (ev.usage && ev.usage.seconds) || S.usageSeconds;
+        plog(`השיחה נסגרה (${ev.reason || ''}), ${S.usageSeconds} שניות`);
+        cleanup(ev.reason || 'closed');
+        break;
+      case 'error':
+        plog('⚠ שגיאה: ' + ((ev.error && (ev.error.message || ev.error.code)) || JSON.stringify(ev)));
+        logRemote({ kind: 'api_error', error: ev.error });
+        break;
+    }
+  }
+  let partKind = '', partLine = '';
+  function plogPart(prefix, delta, kind) {
+    if (kind !== partKind) { if (partLine) plog(partLine); partLine = prefix; partKind = kind; }
+    partLine += delta;
+    clearTimeout(plogPart.t); plogPart.t = setTimeout(() => { if (partLine) plog(partLine); partLine = ''; partKind = ''; }, 900);
+  }
+  function onResponseEvent(delegationId, e) {
+    if (e.type === 'response.output_item.done' && e.item && e.item.type === 'function_call') {
+      let args = {}; try { args = JSON.parse(e.item.arguments || '{}'); } catch {}
+      const r = cur();
+      const call = { name: e.item.name, args, atMs: lastSpeechEnd ? Math.round(now() - lastSpeechEnd) : null };
+      if (r) { r.calls.push(call); if (r.firstActionMs == null) r.firstActionMs = call.atMs; }
+      if (args.cell) showMark(args.cell, `${e.item.name}: ${args.target || ''}`);
+      plog(`🖐 (יבש) ${e.item.name} ${JSON.stringify(args)}  ·  ${call.atMs != null ? (call.atMs / 1000).toFixed(2) + ' שנ׳' : ''}`);
+      send({ type: 'response.item.create', item: { type: 'function_call_output', call_id: e.item.call_id,
+             output: JSON.stringify({ status: 'recorded', dry_run: true, note: 'ניסיון: הפעולה נרשמה ולא בוצעה' }) } });
+      const rid = e.response_id || delegationId || 'x';
+      if (!S.createdFor[rid]) { S.createdFor[rid] = true; setTimeout(() => send({ type: 'response.create' }), 30); }
+      pushState();
+    }
+    if (e.type === 'response.created' && e.response && e.response.id) {
+      S.createdFor = {}; // new backend response: allow one continuation for it
+    }
+    if (e.type === 'response.completed' && e.response && e.response.usage) {
+      const u = e.response.usage, id = e.response.id || Math.random();
+      S.respTok[id] = { i: u.input_tokens || 0, o: u.output_tokens || 0 };
+      S.inTok = Object.values(S.respTok).reduce((a, x) => a + x.i, 0);
+      S.outTok = Object.values(S.respTok).reduce((a, x) => a + x.o, 0);
+      reportUsage(false);
+    }
+  }
+  async function reportUsage(closed, reason) {
+    if (!S.sessionId) return;
+    try {
+      const r = await fetch('/api/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: S.sessionId, usageSeconds: S.usageSeconds, inTok: S.inTok, outTok: S.outTok, closed, reason }) });
+      const b = await r.json();
+      if (b.spentUsd != null) { S.budgetText = `תקציב: נוצלו כ-$${b.spentUsd.toFixed(2)} מתוך $2.00`; $('budget').textContent = S.budgetText; }
+    } catch {}
+  }
+  function logRemote(obj) {
+    fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: S.sessionId, ...obj }) }).catch(() => {});
+  }
+
+  // ---------- connect ----------
+  $('start').onclick = async () => {
+    $('start').disabled = true;
+    // Open the private instructions window first (needs this click).
+    window.open('/?panel=1', 'trial-panel', 'width=780,height=900');
+    try {
+      setStatus('בחר לשתף את הכרטיסייה הזו…');
+      S.screen = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 5, max: 10 }, width: { max: 1600 } }, audio: false,
+        preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude',
+      });
+      const vt = S.screen.getVideoTracks()[0];
+      const surface = vt.getSettings().displaySurface;
+      if (surface && surface !== 'browser') { vt.stop(); throw new Error('שתף רק את הכרטיסייה של לוח הבדיקה, לא מסך או חלון שלם.'); }
+      vt.addEventListener('ended', () => { plog('שיתוף המסך הופסק'); send({ type: 'session.instructions.append', delegation_id: null, content: 'Screen sharing stopped. Treat earlier frames as history. Don\'t announce this change.' }); });
+
+      setStatus('מבקש מיקרופון…');
+      S.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      A.ctx = new AudioContext();
+      A.micAn = A.ctx.createAnalyser(); A.micAn.fftSize = 1024;
+      A.ctx.createMediaStreamSource(S.mic).connect(A.micAn);
+
+      setStatus('מתחבר ל-GPT-Live…');
+      const pc = new RTCPeerConnection(); S.pc = pc;
+      const audio = new Audio(); audio.autoplay = true;
+      pc.addEventListener('track', (ev) => {
+        if (ev.track.kind !== 'audio') return;
+        const st = new MediaStream([ev.track]);
+        audio.srcObject = st; audio.play().catch(() => {});
+        A.remAn = A.ctx.createAnalyser(); A.remAn.fftSize = 1024;
+        A.ctx.createMediaStreamSource(st).connect(A.remAn);
+      });
+      for (const tr of S.mic.getAudioTracks()) pc.addTrack(tr, S.mic);
+      const video = pc.addTransceiver('video', { direction: 'sendonly' });
+      await video.sender.replaceTrack(vt);
+      const dc = pc.createDataChannel('oai-events'); S.dc = dc;
+      dc.addEventListener('message', ({ data }) => { try { onEvent(JSON.parse(data)); } catch (e) { console.error(e); } });
+      dc.addEventListener('close', () => { if (!S.ended) cleanup('channel_closed'); });
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await new Promise((res, rej) => {
+        if (pc.iceGatheringState === 'complete') return res();
+        const to = setTimeout(() => rej(new Error('ICE timeout')), 10000);
+        pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(to); res(); } });
+      });
+      const resp = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sdp: pc.localDescription.sdp }) });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || ('HTTP ' + resp.status));
+      S.sessionId = body.session.id; S.maxSeconds = body.maxSeconds;
+      await pc.setRemoteDescription({ type: 'answer', sdp: body.transport.sdp });
+      startLevels();
+      $('stop').disabled = false;
+      setStatus('מחכה לתחילת השיחה…');
+      logRemote({ kind: 'start', maxSeconds: S.maxSeconds, surface, ua: navigator.userAgent });
+    } catch (e) {
+      setStatus('נכשל: ' + (e.message || e));
+      plog('⚠ ' + (e.message || e));
+      logRemote({ kind: 'start_failed', error: String(e.message || e) });
+      cleanup('start_failed');
+      $('start').disabled = false;
+    }
+  };
+  $('stop').onclick = () => endSession('user');
+
+  function endSession(reason) {
+    if (S.ended) return;
+    if (S.idx >= 0) gradeTask(S.idx);
+    S.done = true;
+    setStatus('מסיים…');
+    send({ type: 'session.close' });
+    // Hard stop even if the server never confirms.
+    setTimeout(() => cleanup(reason), 5000);
+  }
+  function finish() { gradeTask(S.idx); pushState(); endSession('all_tasks_done'); }
+  function cleanup(reason) {
+    if (S.ended) return;
+    S.ended = true;
+    clearInterval(A.timer);
+    try { S.screen && S.screen.getTracks().forEach((t) => t.stop()); } catch {}
+    try { S.mic && S.mic.getTracks().forEach((t) => t.stop()); } catch {}
+    try { S.dc && S.dc.close(); } catch {}
+    try { S.pc && S.pc.close(); } catch {}
+    reportUsage(true, reason);
+    if (S.sessionId) logRemote({ kind: 'summary', reason, usageSeconds: S.usageSeconds, inTok: S.inTok, outTok: S.outTok, results: S.results, noise: A.noise });
+    setStatus('השיחה הסתיימה' + (reason === 'budget_time' ? ' (נגמר הזמן שהתקציב מאפשר)' : ''));
+    $('stop').disabled = true;
+    setTimeout(refreshBudget, 800);
+  }
+  window.addEventListener('beforeunload', () => {
+    if (S.sessionId && !S.ended) {
+      send({ type: 'session.close' });
+      navigator.sendBeacon('/api/usage', new Blob([JSON.stringify({ sessionId: S.sessionId, usageSeconds: S.usageSeconds, inTok: S.inTok, outTok: S.outTok, closed: true, reason: 'page_closed' })], { type: 'text/plain' }));
+    }
+  });
+  window.__trial = { S, A, TASKS, cellsOf, gradeTask, nextTask };
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>mock peer</title>
+<script>
+// Plays the GPT-Live side: answers the offer, sends events on "oai-events", plays a tone as "speech".
+window.clientEvents = []; window.videoFrames = 0;
+let dc, osc, gain, ctx;
+async function waitOffer() {
+  for (;;) {
+    const o = await (await fetch('/offer')).json();
+    if (o.sdp) return o.sdp;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+(async () => {
+  const sdp = await waitOffer();
+  const pc = new RTCPeerConnection();
+  ctx = new AudioContext();
+  osc = ctx.createOscillator(); gain = ctx.createGain(); gain.gain.value = 0;
+  const dest = ctx.createMediaStreamDestination();
+  osc.connect(gain).connect(dest); osc.start();
+  pc.ondatachannel = (e) => {
+    dc = e.channel;
+    dc.onmessage = (m) => window.clientEvents.push(JSON.parse(m.data));
+    dc.onopen = () => emit({ type: 'session.started', session: { id: 'sess_mock', model: 'gpt-live-1.2' } });
+  };
+  pc.ontrack = (e) => {
+    if (e.track.kind === 'video') {
+      window.videoTrackSeen = true;
+      const v = document.createElement('video'); v.muted = true; v.srcObject = new MediaStream([e.track]); v.play(); document.body.append(v);
+      const tick = () => { if (v.videoWidth) window.videoFrames++; v.requestVideoFrameCallback(tick); }; v.requestVideoFrameCallback(tick);
+      window.videoEl = v;
+    }
+  };
+  await pc.setRemoteDescription({ type: 'offer', sdp });
+  // add our audio to the transceiver the offer created
+  const at = pc.getTransceivers().find((t) => t.receiver.track.kind === 'audio');
+  await at.sender.replaceTrack(dest.stream.getAudioTracks()[0]); at.direction = 'sendrecv';
+  const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
+  await new Promise((r) => { if (pc.iceGatheringState === 'complete') r(); pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && r(); });
+  await fetch('/answer', { method: 'POST', body: JSON.stringify({ sdp: pc.localDescription.sdp }) });
+  window.pc = pc;
+})();
+window.emit = (ev) => dc.send(JSON.stringify(ev));
+window.speak = (ms) => { gain.gain.value = 0.5; setTimeout(() => { gain.gain.value = 0; }, ms); };
+</script>
