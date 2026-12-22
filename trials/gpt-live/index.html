@@ -413,6 +413,7 @@ function boardMain() {
 
   // ---------- connect ----------
   $('start').onclick = async () => {
+    if ($('keyBox').style.display !== 'none') { setStatus('קודם הדבק את מפתח OpenAI בתיבה ולחץ "שמור מפתח".'); $('keyIn').focus(); return; }
     $('start').disabled = true;
     // Open the private instructions window first (needs this click).
     window.open('/?panel=1', 'trial-panel', 'width=780,height=900');
@@ -459,6 +460,7 @@ function boardMain() {
       });
       const resp = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sdp: pc.localDescription.sdp }) });
       const body = await resp.json();
+      if (resp.status === 503) { refreshBudget(); throw new Error('עוד אין מפתח: הדבק את מפתח OpenAI בתיבה שבראש כרטיסיית לוח הבדיקה, לחץ "שמור מפתח" ואז שוב "התחל ניסיון". אין צורך להפעיל מחדש.'); }
       if (!resp.ok) throw new Error(body.error || ('HTTP ' + resp.status));
       S.sessionId = body.session.id; S.maxSeconds = body.maxSeconds;
       await pc.setRemoteDescription({ type: 'answer', sdp: body.transport.sdp });
