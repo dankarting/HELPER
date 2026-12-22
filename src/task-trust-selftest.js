@@ -393,6 +393,14 @@ const taskOf = () => J.listTasks().at(-1)
   ok(m.status === 'running' && !m.fails && m.nextAt > Date.now() + 3000000 && m.round === 0, 'the mission pauses until the models are back, not counted as a failure')
 }
 
+// ── the scheduler round survives a job that returns nothing ──────────────────
+{
+  const src = fs.readFileSync(new URL('./scheduler.js', import.meta.url), 'utf8')
+  ok(src.includes('await Promise.resolve().then(() => job(notify, runTask, monitoring)).catch('), 'every scheduler job is wrapped, so one that returns nothing cannot end the round')
+  const J2 = await import('./task-journal.js')
+  ok(J2.closeStale() === 0 || typeof J2.closeStale() === 'number', 'closeStale returns a number, not a promise (it is wrapped)')
+}
+
 console.log(`task-trust: ${passed} בדיקות עברו, ${failed} נכשלו`)
 fs.rmSync(dir, { recursive: true, force: true })
 process.exit(failed ? 1 : 0)
