@@ -424,6 +424,8 @@ const taskOf = () => J.listTasks().at(-1)
   store.loadTasks()
   J._test.reload()
   ok(J.findTask('srv-restored-1') && !fs.existsSync(path.join(DATA_DIR, 'tasks.json')), 'a restored tasks.json is taken in once')
+}
+
 // ── the scheduler round survives a job that returns nothing ──────────────────
 {
   const src = fs.readFileSync(new URL('./scheduler.js', import.meta.url), 'utf8')
