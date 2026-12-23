@@ -424,6 +424,8 @@ Helper לא מחכה שתבקש כל דבר:
 
 **קול מהיר (`LIVE_VOICE_MODE=realtime`).** מודל קול בזמן אמת (ברירת מחדל `openai/gpt-realtime-2.1-mini` דרך LiveKit Inference, באותו מפתח של הפרויקט) מדבר בתור HELPER: מגיב מיד, אפשר לקטוע אותו. לכל דבר אמיתי (יומן, הודעות, זיכרון, פתיחת דברים, חיפוש) יש לו כלי אחד, `ask_helper`, שמעביר את הבקשה ל-HELPER בשרת, עם אותם כלים ואותו אישור בוואטסאפ. ברירת המחדל `pipeline` נשארת כמו קודם. דורש LiveKit Cloud (מפתחות הפרויקט). החיוב הוא לפי שימוש בחשבון LiveKit.
 
+**שיחת טלפון ישר מול Gemini Live.** `LIVE_VOICE_MODE=realtime` עם `LIVE_VOICE_REALTIME_MODEL=google/gemini-live-1` מחבר את השיחה ישר ל-Gemini Live עם `GEMINI_API_KEY` (אותו מפתח ומודל של שיחות דיסקורד): Gemini שומע את הקול ועונה בקול, בלי תמלול, בלי שלב טקסט ובלי הקראה. הקול ברירת מחדל Kore (נשי, `LIVE_VOICE_REALTIME_VOICE` משנה), השפה he-IL. `ask_helper` נשאר אותו כלי. אם המפתח חסר או ש-Gemini לא מדבר תוך 6 שניות, אותה שיחה עוברת ל-pipeline. אחרי שינוי `requirements.txt` צריך לבנות מחדש את `voice-agent`. הבדיקה: `python3 voice/realtime_plan_selftest.py`.
+
 הקוד: `src/live-voice.js`, הסוכן ב-`voice/`, הבדיקות `npm run check:live`.
 
 ---

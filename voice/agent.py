@@ -20,6 +20,11 @@ try:
     from livekit.plugins import elevenlabs
 except ImportError:  # pragma: no cover - the image installs it
     elevenlabs = None
+# Gemini Live for phone calls (LIVE_VOICE_MODE=realtime with a google/ model): imported at start for the same reason.
+try:
+    from livekit.plugins import google as google_live
+except ImportError:  # pragma: no cover - the image installs it
+    google_live = None
 
 from edge_pcm import choose_voice, iter_pcm, pcm_frames, tts_provider
 from speak_text import speakable
@@ -43,6 +48,9 @@ def _seconds(name: str, default: float) -> float:
 MODE = os.environ.get("LIVE_VOICE_MODE", "pipeline").strip().lower()
 REALTIME_MODEL = os.environ.get("LIVE_VOICE_REALTIME_MODEL", "").strip() or "openai/gpt-realtime-2.1-mini"
 REALTIME_VOICE = os.environ.get("LIVE_VOICE_REALTIME_VOICE", "").strip()
+# A model name starting with google/ (google/gemini-live-1) talks straight to Gemini Live with GEMINI_API_KEY, the
+# same key and model Discord calls already use. Any other name goes through LiveKit Inference with the project keys.
+REALTIME_LANGUAGE = os.environ.get("LIVE_VOICE_REALTIME_LANGUAGE", "").strip() or "he-IL"
 
 # When HELPER takes longer than this, a short "רגע" goes out so the line is not silent. 0 = never.
 FILLER_AFTER = _seconds("LIVE_VOICE_FILLER_AFTER", 1.2)
@@ -461,6 +469,45 @@ class HelperRealtime(Agent):
         return await ask_helper(request)
 
 
+def gemini_key():
+    return (os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")).strip()
+
+
+def realtime_plan(model: str = None, key: str = None, have_plugin: bool = None):
+    """Which speech-to-speech engine a call uses: ("gemini", name), ("inference", name), or (None, reason)."""
+    model = (REALTIME_MODEL if model is None else model).strip()
+    if not model.lower().startswith("google/"):
+        return "inference", model
+    name = model.split("/", 1)[1].strip()
+    if not name:
+        return None, "no Gemini model name after google/"
+    available = (google_live is not None) if have_plugin is None else have_plugin
+    if not available:
+        return None, "livekit-plugins-google is not installed"
+    if not (gemini_key() if key is None else key):
+        return None, "GEMINI_API_KEY is not set"
+    return "gemini", name
+
+
+def realtime_llm():
+    engine, name = realtime_plan()
+    if engine is None:
+        raise RuntimeError(name)
+    if engine == "gemini":
+        # Gemini hears the caller's audio itself and answers in audio: no STT, no text step, no TTS.
+        # Kore is a female preset (the instructions speak as a woman); the plugin's own default, Puck, is male.
+        return google_live.realtime.RealtimeModel(
+            model=name,
+            api_key=gemini_key(),
+            language=REALTIME_LANGUAGE,
+            voice=REALTIME_VOICE or "Kore",
+            instructions=REALTIME_INSTRUCTIONS,
+        )
+    # Authenticates with the LiveKit project key pair already used here: no separate model key.
+    kwargs = {"voice": REALTIME_VOICE} if REALTIME_VOICE else {}
+    return inference.RealtimeModel(name, **kwargs)
+
+
 def prewarm(proc: JobProcess):
     proc.userdata["vad"] = silero.VAD.load(force_cpu=True)
 
@@ -487,10 +534,9 @@ async def helper_voice(ctx: agents.JobContext):
             return
         greeting = "היי, כאן הלפר."
     if MODE == "realtime":
-        # Authenticates with the LiveKit project key pair already used here: no separate model key.
-        kwargs = {"voice": REALTIME_VOICE} if REALTIME_VOICE else {}
         try:
-            session = AgentSession(llm=inference.RealtimeModel(REALTIME_MODEL, **kwargs), allow_interruptions=True)
+            session = AgentSession(llm=realtime_llm(), allow_interruptions=True)
+            print(f"call is speech-to-speech: {realtime_plan()[0]} {realtime_plan()[1]}")
             spoke = asyncio.Event()
 
             @session.on("agent_state_changed")

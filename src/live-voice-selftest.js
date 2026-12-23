@@ -235,5 +235,13 @@ for (const note of Object.values(COST_NOTE)) ok(note.length > 20, 'cost note is 
   }
 }
 
+// Phone calls in realtime mode: google/ models go straight to Gemini Live, the rest through LiveKit Inference.
+{
+  const { spawnSync } = await import('node:child_process')
+  const py = spawnSync('python3', ['voice/realtime_plan_selftest.py'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' })
+  if (py.error || py.status === null) console.log('SKIP python3 not available for voice/realtime_plan_selftest.py')
+  else ok(py.status === 0, `speech-to-speech engine choice (${py.stderr.trim().slice(0, 200)})`)
+}
+
 console.log(failed ? `${failed} failed, ${passed} passed` : `ok ${passed}`)
 process.exit(failed ? 1 : 0)
