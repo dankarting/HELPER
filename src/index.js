@@ -950,7 +950,7 @@ async function liveTurn(text, { signal, handoffAfter = 0 } = {}) {
   if (signal?.aborted) onAbort()
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
-    const quick = m.forwarded ? null : await fastCommand(text)
+    const quick = await fastCommand(text)
     if (quick) return quick.reply
     const run = queued(() => runTurn(`${LIVE_NOTE}\n${text}`, { source: 'live', confirm, sendMedia, say, signal: ac.signal }))
     queue = run.catch(() => {}).then(() => compact().catch(() => {}))
