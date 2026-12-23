@@ -873,6 +873,18 @@ export async function schoolworkJob(notify, _runTask, _monitoring, nowMs = Date.
   await sendDaily(notify, day, nowMs)
 }
 
+// Open homework due tomorrow that Classroom's own evening-before reminder doesn't cover (from the groups or Webtop,
+// with no Classroom copy). One said to be cancelled in a group is left out; one said to be moved goes by the new day.
+export function dueTomorrow(nowMs = Date.now()) {
+  const tomorrow = wall(nowMs + DAY).day
+  const dueOf = (i) => (i.reported?.kind === 'change' && i.reported.due?.day ? i.reported.due : i.due)
+  return load()
+    .items.filter((i) => isOpen(i) && i.reported?.kind !== 'cancel' && dueOf(i)?.day === tomorrow)
+    .filter((i) => i.source !== 'classroom' && !i.also.some((a) => a.source === 'classroom'))
+    .sort((a, b) => dueSort(a).localeCompare(dueSort(b)))
+    .map((i) => ({ n: i.n, title: i.title, where: where(i), time: dueOf(i).time || null }))
+}
+
 // For the morning brief (day.js): the same lines the existing homework section prints.
 // Eight lines at most, and a last line with how many more, so nothing open is silently left out.
 export function briefHomework(nowMs = Date.now()) {
