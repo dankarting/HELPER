@@ -347,6 +347,8 @@ async function liveHttp(req, res, url, { bridgeToken, liveTurn, send }) {
   } catch (e) {
     finished = true
     if (ac.signal.aborted) return
+    // The call only hears "לא הצלחתי"; the reason goes to the log (the error, never the caller's words).
+    console.log(`[live] turn failed: ${String(e?.message || e || 'unknown').slice(0, 300)}`)
     return send(res, 500, { error: e.message || 'turn failed' })
   }
 }

@@ -198,6 +198,8 @@ async def ask_helper(text: str) -> str:
     except Exception:
         return "אין לי קשר לשרת כרגע."
     if status != 200 or not isinstance(body, dict):
+        reason = body.get("error", "") if isinstance(body, dict) else ""
+        print(f"ask_helper failed: HTTP {status} {str(reason)[:200]}")
         return "לא הצלחתי להשלים את זה עכשיו."
     return str(body.get("reply") or "").strip() or "אין לי תשובה."
 
@@ -513,6 +515,9 @@ def realtime_llm():
             language=REALTIME_LANGUAGE,
             voice=REALTIME_VOICE or "Kore",
             instructions=REALTIME_INSTRUCTIONS,
+            # google-genai 3.x opens Live on v1, which answers the websocket with HTTP 404 (first real call,
+            # 23 Dec 2026). The Live service is on v1beta, the same URL Discord calls use (src/discord-sts.js).
+            api_version=os.environ.get("LIVE_VOICE_REALTIME_API_VERSION", "").strip() or "v1beta",
         )
     # Authenticates with the LiveKit project key pair already used here: no separate model key.
     kwargs = {"voice": REALTIME_VOICE} if REALTIME_VOICE else {}
