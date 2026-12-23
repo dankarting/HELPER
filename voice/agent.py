@@ -23,6 +23,13 @@ except ImportError:  # pragma: no cover - the image installs it
 # Gemini Live for phone calls (LIVE_VOICE_MODE=realtime with a google/ model): imported at start for the same reason.
 try:
     from livekit.plugins import google as google_live
+    from livekit.plugins.google.realtime import realtime_api as _gemini_rt
+
+    # The plugin (1.8.10) sends the greeting as a model turn plus a "." user turn to models it does not know.
+    # Newer Live models answer that "." with an empty turn: the first phone call (23 Dec 2026) stayed silent and
+    # fell back to the pipeline. gemini-live-* gets the greeting as a plain user turn, as Discord calls send it.
+    if "gemini-live-" not in _gemini_rt.MODELS_WITHOUT_REPLY_PLACEHOLDER:
+        _gemini_rt.MODELS_WITHOUT_REPLY_PLACEHOLDER = (*_gemini_rt.MODELS_WITHOUT_REPLY_PLACEHOLDER, "gemini-live-")
 except ImportError:  # pragma: no cover - the image installs it
     google_live = None
 
@@ -63,7 +70,11 @@ STILL_WORKING = ("עוד רגע, אני על זה.", "כמעט, עוד שניי�
 HANDOFF_AFTER = _seconds("LIVE_VOICE_HANDOFF_AFTER", 20)
 # Realtime mode on a plan without the model (LiveKit free tier) connects and then never speaks. If the agent has not
 # started speaking this long after the greeting was asked for, the call switches to the pipeline in the same room.
-REALTIME_SILENT_AFTER = _seconds("LIVE_VOICE_REALTIME_SILENT_AFTER", 6)
+# Gemini Live opens its own websocket first (Discord calls: a few seconds), so it gets longer before the fallback.
+REALTIME_SILENT_AFTER = _seconds(
+    "LIVE_VOICE_REALTIME_SILENT_AFTER",
+    12 if os.environ.get("LIVE_VOICE_REALTIME_MODEL", "").strip().lower().startswith("google/") else 6,
+)
 # Sentences are spoken as soon as each is ready, not after the whole reply.
 SENTENCE_END = re.compile(r"(?<=[.!?…:;])\s+|\n+")
 
