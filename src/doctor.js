@@ -3,6 +3,7 @@
 // the connections, the source health, the last day of tool failures (audit), and known fixes for known errors.
 import { state } from './store.js'
 import { searchAudit } from './audit.js'
+import { spokenAgo } from './when-text.js'
 
 // Known errors -> one Hebrew line that says what fixes them. The first match wins. These are the "protocols":
 // every failure seen in real logs gets a fix line here, so the next time it shows up he reads the fix, not the error.
@@ -42,7 +43,7 @@ export function recentFailures({ hours = 24, now = new Date(), search = searchAu
 }
 
 // checks: { whatsapp: bool, phone: bool|null, tv: bool|null, pc: bool|null, voice: bool|null } (null = not set up)
-export function doctorReport(checks = {}, { failures = recentFailures(), health = state.health || {}, unreadable = state.waUnreadable, hearing } = {}) {
+export function doctorReport(checks = {}, { failures = recentFailures(), health = state.health || {}, unreadable = state.waUnreadable, hearing, notebook } = {}) {
   const bad = []
   const okList = []
   const line = (name, on, fix) => (on === null || on === undefined ? null : on ? okList.push(name) : bad.push(`• *${name}* לא מחובר. ${fix}`))
@@ -61,6 +62,13 @@ export function doctorReport(checks = {}, { failures = recentFailures(), health 
   // Which model turns his voice into text: the first thing to know when Helper mishears him.
   if (hearing === null) parts.push('תמלול: לא מוגדר, אז הודעות קוליות לא נשמעות.')
   else if (hearing) parts.push(`תמלול: ${hearing.engine}, דגם ${hearing.model}${hearing.old ? ' (הדגם הראשון, שהספק כבר החליף בחדשים ומדויקים יותר)' : ''}${hearing.fallback ? ` (החשבון לא קיבל אותו, אז התמלול עובד עכשיו עם ${hearing.fallback})` : ''}`)
+  // NotebookLM is driven in the cloud Gemini browser: whether the last try worked says whether that window is signed in.
+  if (notebook) {
+    const ago = notebook.at ? `לפני ${spokenAgo((Date.now() - notebook.at) / 1000)}` : ''
+    if (!notebook.at) parts.push('NotebookLM: פעיל, עוד לא נוסה. בהכנה למבחן הבא אפתח שם מחברת.')
+    else if (notebook.ok) parts.push(`NotebookLM: עובד, המחברת האחרונה נפתחה ${ago}.`)
+    else parts.push(`NotebookLM: הניסיון האחרון (${ago}) לא הצליח: ${notebook.error || 'בלי פירוט'} כשזה מסודר, "תפתח מחברת NotebookLM" ינסה שוב.`)
+  }
   if (fails.length) parts.push(`*נכשל ב-24 השעות האחרונות*\n${fails.join('\n')}`)
   else parts.push('אין כישלונות של כלים ב-24 השעות האחרונות.')
   return parts.join('\n\n')

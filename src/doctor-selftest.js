@@ -52,6 +52,14 @@ ok(/דגם scribe_v3/.test(fell) && /עובד עכשיו עם scribe_v2/.test(fe
 const heardNew = d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: { engine: 'Groq', model: 'whisper-large-v3', old: false } })
 ok(/Groq, דגם whisper-large-v3/.test(heardNew) && !/החליף/.test(heardNew), 'a current model is not called old')
 ok(/לא מוגדר/.test(d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null, hearing: null })), 'no transcription is said plainly')
+{
+  const base = { failures: [], health: {}, unreadable: null }
+  ok(!/NotebookLM/.test(d.doctorReport({ whatsapp: true }, base)), 'notebook: no line when off')
+  ok(/NotebookLM: פעיל, עוד לא נוסה/.test(d.doctorReport({ whatsapp: true }, { ...base, notebook: {} })), 'notebook: on, not tried yet')
+  ok(/NotebookLM: עובד, המחברת האחרונה נפתחה לפני שעתיים/.test(d.doctorReport({ whatsapp: true }, { ...base, notebook: { at: Date.now() - 2 * 3600000, ok: true } })), 'notebook: worked')
+  const bad = d.doctorReport({ whatsapp: true }, { ...base, notebook: { at: Date.now() - 600000, ok: false, error: 'NotebookLM לא מחובר.' } })
+  ok(/הניסיון האחרון \(לפני 10 דקות\) לא הצליח: NotebookLM לא מחובר\./.test(bad) && /תפתח מחברת NotebookLM/.test(bad), 'notebook: failed, says why and how to retry')
+}
 ok(!/תמלול/.test(d.doctorReport({ whatsapp: true }, { failures: [], health: {}, unreadable: null })), 'left out when not asked')
 const media = await import('./media.js')
 ok(typeof media.transcriber === 'function', 'media reports its transcriber')

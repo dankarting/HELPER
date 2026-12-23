@@ -222,11 +222,23 @@ export async function retryNotebook(query = '', now = new Date(), deps = {}) {
     const made = await (deps.notebook || addNotebook)(notebookText({ title: p.title, date: p.date }, p))
     const b = box()
     if (b.done[p.key]) b.done[p.key].notebook = made?.link || ''
-    save()
+    noteNotebook(Boolean(made?.link), made?.link ? '' : 'לא חזר קישור')
     return made?.link ? `פתחתי מחברת ב-NotebookLM ל${p.title}: ${made.link}` : 'NotebookLM לא החזיר קישור למחברת.'
   } catch (e) {
+    noteNotebook(false, e.message)
     return `המחברת ל${p.title} לא נפתחה: ${e.message}`
   }
+}
+
+// The last NotebookLM try, for /doctor: did it work, and if not, why. -> null when NotebookLM is off here or
+// DOCTOR_NOTEBOOK=off.
+function noteNotebook(ok, error = '') {
+  box().notebookLast = { at: Date.now(), ok, error: String(error || '').slice(0, 300) }
+  save()
+}
+export function notebookStatus() {
+  if (!notebookOn() || !examPrepOn() || String(process.env.DOCTOR_NOTEBOOK || '').toLowerCase() === 'off') return null
+  return { ...(box().notebookLast || {}) }
 }
 
 // Writes the prep for one exam and saves it as a Google Doc when a Google account can be written to.
@@ -257,8 +269,10 @@ export async function prepareExam(exam, deps = {}) {
     try {
       const made = await (deps.notebook || addNotebook)(notebookText(exam, parts))
       notebook = made?.link || ''
+      noteNotebook(Boolean(notebook), notebook ? '' : 'לא חזר קישור')
     } catch (e) {
       notebookError = e.message
+      noteNotebook(false, e.message)
       console.log(`[exam-prep] notebooklm: ${e.message}`)
     }
   }

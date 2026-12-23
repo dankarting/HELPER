@@ -166,5 +166,10 @@ ok(!/תפתח מחברת/.test(x.prepNotice(exam, prep, now)), 'NOTEBOOK_RETRY=o
 delete process.env.NOTEBOOK_RETRY
 ok(/אין מה לשים/.test(await x.retryNotebook('', new Date(2027, 5, 1))), 'retry: nothing prepared')
 
+// The last try is kept for /doctor; off here (no cloud Gemini browser), so /doctor shows no line.
+const { state: st } = await import('./store.js')
+ok(st.examPrep?.notebookLast?.ok === false && /לא מחובר/.test(st.examPrep.notebookLast.error), 'last try kept for /doctor')
+ok(x.notebookStatus() === null, 'notebookStatus: null while NotebookLM is off')
+
 console.log(`notebooklm selftest: ${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

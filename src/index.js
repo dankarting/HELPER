@@ -16,6 +16,7 @@ import { startScheduler, newsDigest, newsInBrief } from './scheduler.js'
 import * as inbox from './inbox.js'
 import * as inflight from './inflight.js'
 import { prepare, preparePhotos, speak, speakMp3, transcribeAudio, canHear, transcriber } from './media.js'
+import { notebookStatus } from './exam-prep.js'
 import { sttLanguage, hearingPrompt, vocabulary } from './hearing.js'
 import { prepareWhatsAppSpeech, deliverWhatsAppSpeech } from './whatsapp-speech.js'
 import { setLocation, isLiveUpdate } from './location.js'
@@ -603,7 +604,7 @@ async function doctorNow() {
     tv: tvConnected() ? true : null,
     pc: config.pcBridge.secret && process.platform !== 'win32' ? bridgeConnected() : null,
     voice: voice.enabled ? voice.ready : null,
-  }, { hearing: transcriber() })
+  }, { hearing: transcriber(), notebook: notebookStatus() })
 }
 
 let unreadableToldAt = 0
