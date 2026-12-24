@@ -251,5 +251,37 @@ ok(/מבחן בתנ"ך/.test(await tool.run({ action: 'list' }, {}, { now })), '
 delete state.examPrep
 ok(/עוד לא הכנתי/.test(await tool.run({ action: 'quiz' }, {}, { now })), 'quiz with nothing prepared says so')
 
+// Gone from the calendar: dropped; moved: keeps its prep under the new day; today and beyond the window stay.
+{
+  const n0 = new Date(2026, 11, 20, 10, 0)
+  const b = state.examPrep
+  b.exams = []
+  b.done = {}
+  b.tried = {}
+  x.rememberExams([
+    { key: 'cal:ev1:2026-12-22', title: 'מבחן בגאוגרפיה', date: '2026-12-22', from: 'calendar' },
+    { key: 'cal:ev2:2026-12-23', title: 'מבחן בכימיה', date: '2026-12-23', from: 'calendar' },
+    { key: 'cal:ev3:2026-12-20', title: 'מבחן באזרחות', date: '2026-12-20', from: 'calendar' },
+    { key: 'cal:ev4:2027-01-20', title: 'מבחן בספרות', date: '2027-01-20', from: 'calendar' },
+    { key: 'manual:תנך:2026-12-22', title: 'מבחן בתנך', date: '2026-12-22', from: 'manual' },
+  ], n0)
+  b.done['cal:ev2:2026-12-23'] = { date: '2026-12-23', title: 'מבחן בכימיה', quiz: 'q', answers: 'a', notebook: 'nb' }
+  const moved = { key: 'cal:ev2:2026-12-24', title: 'מבחן בכימיה', date: '2026-12-24', from: 'calendar' }
+  x.rememberExams([moved], n0)
+  const r = x.dropGoneExams([moved], n0, 6)
+  const keys = b.exams.map((e) => e.key)
+  ok(r.dropped.length === 1 && r.dropped[0].title === 'מבחן בגאוגרפיה' && !keys.includes('cal:ev1:2026-12-22'), 'gone: dropped')
+  ok(r.moved.length === 1 && !keys.includes('cal:ev2:2026-12-23') && keys.includes('cal:ev2:2026-12-24'), 'moved: the new day stays')
+  ok(b.done['cal:ev2:2026-12-24']?.notebook === 'nb' && b.done['cal:ev2:2026-12-24'].date === '2026-12-24' && !b.done['cal:ev2:2026-12-23'], 'moved: prep carried over')
+  ok(!x.dueExams(n0, { days: 6 }).some((e) => e.key === 'cal:ev2:2026-12-24'), 'moved: not prepared twice')
+  ok(keys.includes('cal:ev3:2026-12-20'), 'today: kept (may have started)')
+  ok(keys.includes('cal:ev4:2027-01-20'), 'beyond the look: kept')
+  ok(keys.includes('manual:תנך:2026-12-22'), 'one he named: kept')
+  process.env.EXAM_DROP_GONE = 'off'
+  x.rememberExams([{ key: 'cal:ev5:2026-12-22', title: 'מבחן בפיזיקה', date: '2026-12-22', from: 'calendar' }], n0)
+  ok(x.dropGoneExams([], n0, 6).dropped.length === 0 && b.exams.some((e) => e.key === 'cal:ev5:2026-12-22'), 'EXAM_DROP_GONE=off')
+  delete process.env.EXAM_DROP_GONE
+}
+
 console.log(`exam prep: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

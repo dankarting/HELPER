@@ -6,7 +6,7 @@
 import { state, save } from './store.js'
 import { inQuietHours } from './outbox.js'
 import * as google from './google.js'
-import { listEvents, calendarOn } from './calendar.js'
+import { listEventsFull, calendarOn } from './calendar.js'
 import { llm, chatModel } from './llm.js'
 import { addNotebook, notebookOn } from './notebooklm.js'
 
@@ -85,6 +85,39 @@ export function rememberExams(found = [], now = new Date()) {
   for (const k of Object.keys(b.done)) if (!keep.has(k) && b.done[k]?.date < today) delete b.done[k]
   save()
   return b.exams
+}
+
+// A calendar exam that is no longer on the calendar: taken off when every calendar answered and its day is inside
+// the days just looked at (not today, which may already have started). One moved to another day keeps its summary,
+// quiz and notebook under the new day, so it is not prepared twice and the evening-before line goes by the new day.
+// Nothing is sent. EXAM_DROP_GONE=off: kept as before.
+export const dropGoneOn = () => String(process.env.EXAM_DROP_GONE || '').toLowerCase() !== 'off'
+export function dropGoneExams(fromCalendar = [], now = new Date(), days = prepDays() + 1) {
+  if (!dropGoneOn()) return { dropped: [], moved: [] }
+  const b = box()
+  const today = dayKey(now)
+  const end = dayKey(new Date(now.getTime() + days * DAY))
+  const seen = new Set(fromCalendar.map((e) => e.key))
+  const prefix = (key) => key.slice(0, key.lastIndexOf(':') + 1)
+  const dropped = []
+  const moved = []
+  b.exams = b.exams.filter((e) => {
+    if (e.from !== 'calendar' || !e.key.startsWith('cal:') || e.date <= today || e.date >= end || seen.has(e.key)) return true
+    const now2 = fromCalendar.find((x) => x.key !== e.key && prefix(x.key) === prefix(e.key))
+    if (now2) {
+      if (b.done[e.key] && !b.done[now2.key]) b.done[now2.key] = { ...b.done[e.key], date: now2.date }
+      if (b.tried?.[e.key] && !b.tried[now2.key]) b.tried[now2.key] = b.tried[e.key]
+      moved.push({ title: e.title, from: e.date, to: now2.date })
+    } else dropped.push({ title: e.title, date: e.date })
+    delete b.done[e.key]
+    if (b.tried) delete b.tried[e.key]
+    return false
+  })
+  if (dropped.length || moved.length) {
+    console.log(`[exam-prep] calendar: ${dropped.length} gone, ${moved.length} moved`)
+    save()
+  }
+  return { dropped, moved }
 }
 
 // Exams from tomorrow up to `days` ahead that were not prepared yet, soonest first.
@@ -310,9 +343,12 @@ export async function examPrepJob(notify, now = new Date(), deps = {}) {
   const b = box()
   if (now.getTime() - (b.lastRun || 0) < 3600000 || inQuietHours(now)) return null
   b.lastRun = now.getTime()
-  const events = deps.events || (calendarOn() ? await listEvents(prepDays() + 1).catch(() => []) : [])
+  const look = deps.events ? { events: deps.events, complete: deps.complete === true } : calendarOn() ? await listEventsFull(prepDays() + 1).catch(() => ({ events: [], complete: false })) : { events: [], complete: false }
+  const events = look.events
   const saved = (state.toolkit?.study_exams || []).map((e) => ({ key: `saved:${e.name}:${e.date}`, title: e.name, subject: subjectOf(e.name), date: e.date, from: 'saved' }))
-  rememberExams([...examsFromCalendar(events), ...saved], now)
+  const fromCalendar = examsFromCalendar(events)
+  rememberExams([...fromCalendar, ...saved], now)
+  if (look.complete) dropGoneExams(fromCalendar, now, prepDays() + 1)
   const tried = (b.tried ??= {})
   const exam = dueExams(now).find((e) => {
     const t = tried[e.key]
