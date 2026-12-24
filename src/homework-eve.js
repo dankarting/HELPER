@@ -27,6 +27,14 @@ export async function homeworkEveJob(notify, nowMs = Date.now()) {
   if (now.minutes < FROM || now.minutes >= UNTIL || inQuietHours(new Date(nowMs))) return null
   const box = (state.homeworkEve ??= {})
   if (box.day === now.day) return null
+  // When the day's homework summary is set for the evening and already went out today, it listed tomorrow's work
+  // too, so this would only say it again.
+  const { dailyTime } = SW.settings()
+  if (dailyTime && dailyTime >= '17:00' && SW.load().lastDaily === now.day) {
+    box.day = now.day
+    save()
+    return null
+  }
   const items = SW.dueTomorrow(nowMs)
   box.day = now.day
   save()

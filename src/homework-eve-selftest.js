@@ -69,6 +69,25 @@ ok(E.eveHomeworkText([]) === '', 'none: empty')
 const many = E.eveHomeworkText(Array.from({ length: 8 }, (_, i) => ({ title: `מטלה ${i}`, where: 'w' })))
 ok(/ועוד 2/.test(many) && (many.match(/^•/gm) || []).length === 6, 'many: six lines and the rest counted')
 
+// An evening daily summary that already went out today covers tomorrow's work: no second message.
+{
+  sent.length = 0
+  state.homeworkEve = {}
+  process.env.SCHOOLWORK_DAILY_TIME = '18:00'
+  const thu = at('2026-12-17T17:30:00Z')
+  SW.ingest('groups', [{ sourceId: 'g9', title: 'סיכום פרק בביולוגיה', course: 'ט2', subject: 'ביולוגיה', due: { day: '2026-12-18' } }], thu - 7200000)
+  SW.load().lastDaily = '2026-12-17'
+  ok((await E.homeworkEveJob(notify, thu)) === null && !sent.length, 'evening summary already sent today: no second message')
+  SW.load().lastDaily = '2026-12-16'
+  state.homeworkEve = {}
+  ok(/סיכום פרק בביולוגיה/.test((await E.homeworkEveJob(notify, thu)) || ''), 'evening summary not sent yet today: reminder goes')
+  process.env.SCHOOLWORK_DAILY_TIME = '15:00'
+  SW.load().lastDaily = '2026-12-17'
+  state.homeworkEve = {}
+  ok(/סיכום פרק בביולוגיה/.test((await E.homeworkEveJob(notify, thu)) || ''), 'afternoon summary: reminder still goes')
+  delete process.env.SCHOOLWORK_DAILY_TIME
+}
+
 // Off switch.
 process.env.HOMEWORK_EVE = 'off'
 state.homeworkEve = {}
