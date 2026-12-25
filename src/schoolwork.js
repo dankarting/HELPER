@@ -885,6 +885,19 @@ export function dueTomorrow(nowMs = Date.now()) {
     .map((i) => ({ n: i.n, title: i.title, where: where(i), time: dueOf(i).time || null }))
 }
 
+// Open dated homework that Classroom doesn't already list (groups and Webtop, no Classroom copy), for the Saturday
+// week-ahead message, which reads Classroom itself. -> [{ title, course, due: Date, submitted: false, noTime }]
+export function openDated() {
+  return load()
+    .items.filter((i) => isOpen(i) && i.reported?.kind !== 'cancel' && i.due?.day)
+    .filter((i) => i.source !== 'classroom' && !i.also.some((a) => a.source === 'classroom'))
+    .map((i) => {
+      const due = i.reported?.kind === 'change' && i.reported.due?.day ? i.reported.due : i.due
+      return { title: i.title, course: where(i), due: new Date(`${due.day}T${due.time || '23:59'}`), submitted: false, noTime: !due.time }
+    })
+    .filter((w) => !isNaN(w.due))
+}
+
 // For the morning brief (day.js): the same lines the existing homework section prints.
 // Eight lines at most, and a last line with how many more, so nothing open is silently left out.
 export function briefHomework(nowMs = Date.now()) {

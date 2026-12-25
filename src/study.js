@@ -4,6 +4,7 @@ import { state } from './store.js'
 import { googleAccounts, googleEnabled, classroomWork } from './google.js'
 import { listEvents, calendarOn } from './calendar.js'
 import { occasionsBetween } from './entities.js'
+import * as schoolwork from './schoolwork.js'
 
 const DAY = 86400000
 const pad = (n) => String(n).padStart(2, '0')
@@ -46,11 +47,11 @@ export function weekAheadText({ work = [], events = [], exams = [], occasions = 
   const lines = [`*השבוע שמתחיל ב-${shortDate(from)}*`]
   if (soonExams.length) {
     lines.push('', '*מבחנים*')
-    for (const e of soonExams) lines.push(`• ${e.name}, ${dayName(e.at)} ${shortDate(e.at)}${e.at >= to ? ' (שבוע אחרי)' : ''}`)
+    for (const e of soonExams) lines.push(`• ${e.name}${e.ready ? ' (הסיכום והבוחן מוכנים)' : ''}, ${dayName(e.at)} ${shortDate(e.at)}${e.at >= to ? ' (שבוע אחרי)' : ''}`)
   }
   if (due.length) {
     lines.push('', '*הגשות*')
-    for (const w of due) lines.push(`• ${w.title} (${w.course}), ${dayName(w.due)} ${hhmm(w.due)}${w.submitted ? ', הוגש' : ''}`)
+    for (const w of due) lines.push(`• ${w.title} (${w.course}), ${dayName(w.due)}${w.noTime ? '' : ` ${hhmm(w.due)}`}${w.submitted ? ', הוגש' : ''}`)
   }
   if (week.length) {
     lines.push('', '*ביומן*')
@@ -84,7 +85,38 @@ export async function weekAhead(now = new Date()) {
   ])
   // WEEKLY_OCCASIONS=off: no birthdays in the week-ahead message.
   const occasions = String(process.env.WEEKLY_OCCASIONS || '').toLowerCase() === 'off' ? [] : occasionsBetween(new Date(now.getTime() - 864e5), new Date(now.getTime() + 15 * 864e5), now.getTime())
-  return weekAheadText({ work, events, exams: state.toolkit?.study_exams || [], occasions, now })
+  return weekAheadText({ work: [...work, ...weekSchoolwork()], events, exams: weekExams(), occasions, now })
+}
+
+// Homework from the school groups and Webtop too, not only Classroom (WEEKLY_SCHOOLWORK=off: Classroom only).
+export function weekSchoolwork() {
+  if (String(process.env.WEEKLY_SCHOOLWORK || '').toLowerCase() === 'off' || !schoolwork.enabled()) return []
+  try {
+    return schoolwork.openDated()
+  } catch (e) {
+    console.log(`[weekly] schoolwork: ${e.message}`)
+    return []
+  }
+}
+
+// The exams he saved, and the ones the exam prep found on Webtop and the calendar, once each (same day and close
+// name), with a note when the summary and quiz are ready. WEEKLY_EXAM_PREP=off: only the saved ones, as before.
+export function weekExams() {
+  const saved = state.toolkit?.study_exams || []
+  if (String(process.env.WEEKLY_EXAM_PREP || '').toLowerCase() === 'off') return saved
+  const prep = state.examPrep || {}
+  const key = (name) => String(name || '').replace(/^(מבחן|בוחן|מבדק)\s*(ב-?|ב)?/, '').replace(/[^\p{L}\p{N}]+/gu, '')
+  const out = saved.map((e) => ({ ...e }))
+  for (const e of prep.exams || []) {
+    const ready = Boolean(prep.done?.[e.key])
+    const same = out.find((x) => x.date === e.date && key(x.name) && key(e.title) && (key(x.name).includes(key(e.title)) || key(e.title).includes(key(x.name))))
+    if (same) {
+      if (ready) same.ready = true
+      continue
+    }
+    out.push({ name: e.title, date: e.date, ready })
+  }
+  return out
 }
 
 // ---- deadline reminders ----

@@ -113,5 +113,40 @@ ok(draft.startsWith('טיוטה') && asked === 0, 'draft without asking')
 const declined = await tool.run({ exam: 'ביולוגיה', date: '2099-01-10', add_to_calendar: true }, { confirm: async () => (asked++, false) })
 ok(asked === 0 ? /אין יומן/.test(declined) : /לא אישר/.test(declined), 'adding needs a yes (or a connected calendar)')
 
+// Exams from the exam prep (Webtop, calendar) and homework from the groups in the week ahead.
+{
+  const study = await import('./study.js')
+  const { state } = await import('./store.js')
+  const SW = await import('./schoolwork.js')
+  state.toolkit = { ...(state.toolkit || {}), study_exams: [{ name: 'מבחן בהיסטוריה', date: '2026-12-29' }] }
+  state.examPrep = {
+    exams: [
+      { key: 'cal:e1:2026-12-29', title: 'מבחן בהיסטוריה', date: '2026-12-29', from: 'calendar' },
+      { key: 'webtop:e2:2026-12-30', title: 'מבחן במתמטיקה', date: '2026-12-30', from: 'webtop' },
+    ],
+    done: { 'webtop:e2:2026-12-30': { date: '2026-12-30' } },
+  }
+  const ex = study.weekExams()
+  ok(ex.length === 2 && ex.some((e) => e.name === 'מבחן בהיסטוריה') && ex.some((e) => e.name === 'מבחן במתמטיקה' && e.ready), 'week exams: from the prep too, once each, with ready')
+  process.env.WEEKLY_EXAM_PREP = 'off'
+  ok(study.weekExams().length === 1, 'WEEKLY_EXAM_PREP=off: only the saved ones')
+  delete process.env.WEEKLY_EXAM_PREP
+  ok(study.weekSchoolwork().length === 0, 'homework list off: none from the groups')
+  process.env.SCHOOLWORK = 'on'
+  const t = Date.parse('2026-12-26T10:00:00Z')
+  SW.ingest('groups', [{ sourceId: 'z0', title: 'בסיס', course: 'ט2' }], t - 1000)
+  SW.ingest('groups', [{ sourceId: 'z1', title: 'עבודה בתנ"ך', course: 'ט2', due: { day: '2026-12-29' } }, { sourceId: 'z2', title: 'דף באנגלית', course: 'ט2', due: { day: '2026-12-30', time: '08:00' } }], t)
+  const hw = study.weekSchoolwork()
+  ok(hw.length === 2 && hw.find((w) => /תנ"ך/.test(w.title))?.noTime === true, 'week homework: from the groups, no time when none given')
+  const sat2 = new Date(2026, 11, 26, 20, 0)
+  const text = weekAheadText({ work: hw, events: [], exams: study.weekExams(), now: sat2 })
+  ok(/• עבודה בתנ"ך \(קבוצת ט2\), יום שלישי\n/.test(text + '\n') || /• עבודה בתנ"ך \(קבוצת ט2\), [^\n]*שלישי(?! \d)/.test(text), 'week text: no 23:59 for a day-only item')
+  ok(/דף באנגלית \(קבוצת ט2\), [^\n]*08:00/.test(text) && /• מבחן במתמטיקה \(הסיכום והבוחן מוכנים\),/.test(text) && !/למבחן במתמטיקה \(/.test(text), 'week text: time and ready exam shown, offer without the note')
+  process.env.WEEKLY_SCHOOLWORK = 'off'
+  ok(study.weekSchoolwork().length === 0, 'WEEKLY_SCHOOLWORK=off')
+  delete process.env.WEEKLY_SCHOOLWORK
+  delete process.env.SCHOOLWORK
+}
+
 console.log(failed ? `\n${failed} נכשלו, ${passed} עברו` : `\nכל ${passed} הבדיקות של הלימודים עברו`)
 process.exit(failed ? 1 : 0)
