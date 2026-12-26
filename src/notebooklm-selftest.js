@@ -171,5 +171,42 @@ const { state: st } = await import('./store.js')
 ok(st.examPrep?.notebookLast?.ok === false && /לא מחובר/.test(st.examPrep.notebookLast.error), 'last try kept for /doctor')
 ok(x.notebookStatus() === null, 'notebookStatus: null while NotebookLM is off')
 
+// The morning line and /status mention the notebook when there is one.
+{
+  const st2 = (await import('./store.js')).state
+  const b = st2.examPrep
+  b.exams = [{ key: 'k-nlm', title: 'מבחן בביולוגיה', date: '2026-12-15', from: 'manual' }]
+  b.done['k-nlm'].notebook = 'https://notebooklm.google.com/notebook/n1'
+  const morning = x.examBriefLines(new Date(2026, 11, 14, 8, 0))
+  ok(/מחר מבחן בביולוגיה/.test(morning[0]) && /המחברת ב-NotebookLM, עם הסיכום הקולי: https:\/\/notebooklm\.google\.com\/notebook\/n1/.test(morning[0]), 'morning: notebook link', morning[0])
+  process.env.BRIEF_EXAM_NOTEBOOK = 'off'
+  ok(!/NotebookLM/.test(x.examBriefLines(new Date(2026, 11, 14, 8, 0))[0]), 'BRIEF_EXAM_NOTEBOOK=off')
+  delete process.env.BRIEF_EXAM_NOTEBOOK
+  ok(/ויש מחברת ב-NotebookLM/.test(x.examLines(new Date(2026, 11, 13, 8, 0)).join('\n')), '/status: says a notebook is there')
+
+  // Catch-up: a prepared exam without a notebook gets one on its own, at most twice, 12 hours apart.
+  b.done['k-auto'] = { date: '2026-12-16', title: 'מבחן בכימיה', summary: 'סיכום כימיה', quiz: 'q', answers: 'a', notebook: '' }
+  b.notebookLast = { at: 0, ok: false, kind: 'login' }
+  const told = []
+  const say = async (text, urgent, key) => told.push({ text, key })
+  let calls = 0
+  const fail = { notebook: async () => { calls++; throw new n.NotebookError('login', n.LOGIN_TEXT) } }
+  const t1 = new Date(2026, 11, 13, 12, 0)
+  ok((await x.notebookCatchUp(say, t1, fail)) === null && calls === 1 && !told.length, 'catch-up: a failure is quiet')
+  ok((await x.notebookCatchUp(say, new Date(t1.getTime() + 3600000), fail)) === null && calls === 1, 'catch-up: not again within 12 hours')
+  const okBook = { notebook: async (text) => { calls++; return /סיכום כימיה/.test(text) ? { link: 'https://notebooklm.google.com/notebook/auto1' } : {} } }
+  const r = await x.notebookCatchUp(say, new Date(t1.getTime() + 13 * 3600000), okBook)
+  ok(r?.notebook?.endsWith('auto1') && told.length === 1 && /פתחתי לך עכשיו מחברת ב-NotebookLM למבחן בכימיה/.test(told[0].text) && told[0].key === 'exam-notebook:k-auto', 'catch-up: success is said once', JSON.stringify(told))
+  ok(b.done['k-auto'].notebook.endsWith('auto1'), 'catch-up: link saved')
+  b.done['k-auto2'] = { date: '2026-12-17', title: 'מבחן בפיזיקה', summary: 's', quiz: 'q', answers: 'a', notebook: '' }
+  b.notebookLast = { at: t1.getTime() + 13 * 3600000, ok: false, kind: 'captcha' }
+  ok((await x.notebookCatchUp(say, new Date(t1.getTime() + 14 * 3600000), okBook)) === null, 'catch-up: not after a CAPTCHA (needs him)')
+  b.notebookLast = { at: 0, ok: false, kind: 'login' }
+  process.env.NOTEBOOK_AUTO_RETRY = 'off'
+  ok((await x.notebookCatchUp(say, new Date(t1.getTime() + 40 * 3600000), okBook)) === null, 'NOTEBOOK_AUTO_RETRY=off')
+  delete process.env.NOTEBOOK_AUTO_RETRY
+  ok((await x.notebookCatchUp(say, new Date(t1.getTime() + 40 * 3600000), {})) === null, 'catch-up: nothing while NotebookLM is off here')
+}
+
 console.log(`notebooklm selftest: ${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

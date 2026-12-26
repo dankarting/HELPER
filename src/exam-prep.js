@@ -258,16 +258,49 @@ export async function retryNotebook(query = '', now = new Date(), deps = {}) {
     noteNotebook(Boolean(made?.link), made?.link ? '' : 'לא חזר קישור')
     return made?.link ? `פתחתי מחברת ב-NotebookLM ל${p.title}: ${made.link}` : 'NotebookLM לא החזיר קישור למחברת.'
   } catch (e) {
-    noteNotebook(false, e.message)
+    noteNotebook(false, e.message, e.kind || '')
     return `המחברת ל${p.title} לא נפתחה: ${e.message}`
   }
 }
 
 // The last NotebookLM try, for /doctor: did it work, and if not, why. -> null when NotebookLM is off here or
 // DOCTOR_NOTEBOOK=off.
-function noteNotebook(ok, error = '') {
-  box().notebookLast = { at: Date.now(), ok, error: String(error || '').slice(0, 300) }
+function noteNotebook(ok, error = '', kind = '') {
+  box().notebookLast = { at: Date.now(), ok, error: String(error || '').slice(0, 300), kind }
   save()
+}
+
+// An exam that was prepared but whose notebook didn't open: tried again on its own, quietly, at most twice and 12
+// hours apart, while the exam is still ahead, so a sign-in he fixed later still gets him the notebook. Only a
+// success is said, in one line. Not after a CAPTCHA or the notebook limit, which need him.
+// NOTEBOOK_AUTO_RETRY=off (or NOTEBOOK_RETRY=off): only when he asks.
+export const notebookAutoOn = () => notebookRetryOn() && String(process.env.NOTEBOOK_AUTO_RETRY || '').toLowerCase() !== 'off'
+export async function notebookCatchUp(notify, now = new Date(), deps = {}) {
+  if (!notebookAutoOn() || (!deps.notebook && !notebookOn())) return null
+  const b = box()
+  if (['captcha', 'limit'].includes(b.notebookLast?.kind) && now.getTime() - (b.notebookLast.at || 0) < 24 * 3600000) return null
+  const today = dayKey(now)
+  const auto = (b.autoBook ??= {})
+  const p = Object.entries(b.done)
+    .map(([key, v]) => ({ key, ...v }))
+    .filter((v) => v.date > today && !v.notebook && v.summary && (auto[v.key]?.n || 0) < 2 && now.getTime() - (auto[v.key]?.at || 0) > 12 * 3600000)
+    .sort((a, c) => a.date.localeCompare(c.date))[0]
+  if (!p) return null
+  auto[p.key] = { n: (auto[p.key]?.n || 0) + 1, at: now.getTime() }
+  save()
+  try {
+    const made = await (deps.notebook || addNotebook)(notebookText({ title: p.title, date: p.date }, p))
+    if (!made?.link) return null
+    b.done[p.key].notebook = made.link
+    noteNotebook(true)
+    const text = `פתחתי לך עכשיו מחברת ב-NotebookLM ל${p.title}, עם הסיכום והבוחן: ${made.link}`
+    await notify(text, false, `exam-notebook:${p.key}`)
+    return { notebook: made.link, key: p.key }
+  } catch (e) {
+    noteNotebook(false, e.message, e.kind || '')
+    console.log(`[exam-prep] notebook catch-up: ${e.message}`)
+    return null
+  }
 }
 export function notebookStatus() {
   if (!notebookOn() || !examPrepOn() || String(process.env.DOCTOR_NOTEBOOK || '').toLowerCase() === 'off') return null
@@ -305,7 +338,7 @@ export async function prepareExam(exam, deps = {}) {
       noteNotebook(Boolean(notebook), notebook ? '' : 'לא חזר קישור')
     } catch (e) {
       notebookError = e.message
-      noteNotebook(false, e.message)
+      noteNotebook(false, e.message, e.kind || '')
       console.log(`[exam-prep] notebooklm: ${e.message}`)
     }
   }
@@ -354,7 +387,7 @@ export async function examPrepJob(notify, now = new Date(), deps = {}) {
     const t = tried[e.key]
     return !t || (t.n < 3 && now.getTime() - t.at > 6 * 3600000)
   })
-  if (!exam) return null
+  if (!exam) return notebookCatchUp(notify, now, deps)
   tried[exam.key] = { n: (tried[exam.key]?.n || 0) + 1, at: now.getTime() }
   save()
   try {
@@ -450,7 +483,7 @@ export function examLines(now = new Date()) {
   return b.exams
     .filter((e) => e.date > today)
     .slice(0, 5)
-    .map((e) => `• ${e.title} ${whenText(e.date, now)}: ${b.done[e.key] ? 'הסיכום והבוחן מוכנים' : `אכין סיכום ובוחן ${prepDays()} ימים לפני`}`)
+    .map((e) => `• ${e.title} ${whenText(e.date, now)}: ${b.done[e.key] ? `הסיכום והבוחן מוכנים${b.done[e.key].notebook ? ', ויש מחברת ב-NotebookLM' : ''}` : `אכין סיכום ובוחן ${prepDays()} ימים לפני`}`)
 }
 
 // For the morning message: an exam today or tomorrow, said once in a plain sentence, with what is ready for it.
@@ -466,8 +499,10 @@ export function examBriefLines(now = new Date()) {
     .map((e) => {
       const when = e.date === today ? 'היום' : 'מחר'
       const ready = b.done[e.key]
+      // The notebook too, for a last look or its audio summary on the way (BRIEF_EXAM_NOTEBOOK=off: not mentioned).
+      const book = ready?.notebook && String(process.env.BRIEF_EXAM_NOTEBOOK || '').toLowerCase() !== 'off' ? ` המחברת ב-NotebookLM, עם הסיכום הקולי: ${ready.notebook}` : ''
       return ready
-        ? `${when} ${e.title}. הסיכום והבוחן מוכנים, ואם תכתוב "תבחן אותי" אעבור איתך על השאלות.`
+        ? `${when} ${e.title}. הסיכום והבוחן מוכנים, ואם תכתוב "תבחן אותי" אעבור איתך על השאלות.${book}`
         : `${when} ${e.title}. אם תרצה, אכין לך עכשיו סיכום ובוחן.`
     })
 }
